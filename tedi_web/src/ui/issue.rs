@@ -49,7 +49,7 @@ fn Opened(link: IssueLink) -> Element {
 				if card.pr.is_none() {
 					Title { link: link.clone(), current: card.title.clone() }
 				} else {
-					h2 { class: "text-h2 text-ink", "{card.title}" }
+					h2 { class: "cursor-pointer text-h2 text-ink", title: "Click to copy its link", onclick: { let link = link.clone(); move |_| copy(ctx, link.to_string()) }, "{card.title}" }
 				}
 				Standing { card: card.clone() }
 				if let Some(conflict) = conflict { Clashes { link: link.clone(), conflict } }
@@ -781,17 +781,38 @@ fn copy(ctx: Ctx, text: String) {
 	});
 }
 
-/// The title, edited in place against what it showed.
+/// The title, edited in place against what it showed; a click copies its link.
 #[component]
 fn Title(link: IssueLink, current: String) -> Element {
 	let ctx = use_context::<Ctx>();
 	let mut draft = use_signal(|| None::<(String, String)>);
+	let mut clicks = use_signal(|| 0u32); // the last click's, to know a double-click took it
 	match draft() {
 		None => rsx! {
 			h2 {
-				class: "cursor-text rounded-[var(--control-radius)] text-h2 text-ink",
-				title: "Double-click to edit",
-				ondoubleclick: { let current = current.clone(); move |_| draft.set(Some((current.clone(), current.clone()))) },
+				class: "cursor-pointer rounded-[var(--control-radius)] text-h2 text-ink",
+				title: "Click to copy its link, double-click to edit",
+				onclick: {
+					let link = link.clone();
+					move |_| {
+						let n = *clicks.peek() + 1;
+						clicks.set(n);
+						let link = link.clone();
+						spawn(async move {
+							gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await;
+							if *clicks.peek() == n {
+								copy(ctx, link.to_string());
+							}
+						});
+					}
+				},
+				ondoubleclick: {
+					let current = current.clone();
+					move |_| {
+						clicks += 1;
+						draft.set(Some((current.clone(), current.clone())));
+					}
+				},
 				"{current}"
 			}
 		},

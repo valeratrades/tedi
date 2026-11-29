@@ -32,7 +32,7 @@ test("a view has an address: its link, Back, and a tab of its own", async ({ pag
   expect((await at(own)).split("?")[0]).toBe(kanban.split("?")[0]);
 });
 
-test("a click on an issue's number copies its link, on a card and in its panel", async ({ page, context }) => {
+test("a click on an issue's number copies its link, on a card and in its panel, as does one on its title there", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   await expect.poll(() => at(page)).toMatch(/^\/view\//);
@@ -48,6 +48,18 @@ test("a click on an issue's number copies its link, on a card and in its panel",
   await expect.poll(() => at(page)).toMatch(ISSUE);
   const panel = page.locator("div.\\@container").filter({ has: page.getByRole("button", { name: "Copy its link" }) });
   await copied(panel.getByRole("button", { name: /^#\d+$/ }).first());
+  const number = (await panel.getByRole("button", { name: /^#\d+$/ }).first().textContent())!.slice(1);
+  const title = panel.getByRole("heading", { level: 2 });
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await title.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`/issues/${number}$`));
+  await page.getByRole("link", { name: "isolate alerting mechanics" }).click(); // no pull request: its title is edited in place
+  await expect(title).toHaveText("isolate alerting mechanics");
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await title.dblclick();
+  await expect(panel.locator("input.text-h2")).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("");
 });
 
 test("a picked issue is in the address, over the view it was picked from", async ({ page }) => {
