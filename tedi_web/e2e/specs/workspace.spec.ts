@@ -173,7 +173,7 @@ const columns = (page: Page) => page.locator('.tl-tab[data-panel^="col:"]').filt
 
 test("a layout is a view: the shelf holds each, and none is made another", async ({ page }) => {
   await page.goto("/");
-  for (const layout of ["kanban", "pull_requests", "repo", "assignee", "type", "importance", "nothing", "chain"]) await expect(shelf(page, layout)).toBeVisible();
+  for (const layout of ["kanban", "pull_requests", "repo", "assignee", "type", "importance", "chain"]) await expect(shelf(page, layout)).toBeVisible();
   await open(page, "Triage desk");
   await expect(page.getByRole("button", { name: /\d+ fields$/ })).toBeVisible();
   for (const knob of [/^state:/, / columns$/, /^\d of \d$/]) await expect(page.locator(".tl-render-overlay").getByRole("button", { name: knob })).toHaveCount(0);

@@ -1230,7 +1230,7 @@ fn team_of(config: &str) -> Result<Team> {
 /// Every layout as a view of its name, set up as `written` has it; then the rest of those.
 fn published<'a>(workflows: impl Iterator<Item = &'a String>, mut written: Vec<View>) -> Result<Vec<View>> {
 	let states = workflows.cloned().map(GroupBy::State);
-	let groupings = states.chain([GroupBy::Repo, GroupBy::Assignee, GroupBy::Type, GroupBy::Importance, GroupBy::Nothing]);
+	let groupings = states.chain([GroupBy::Repo, GroupBy::Assignee, GroupBy::Type, GroupBy::Importance]);
 	let mut views = Vec::new();
 	for layout in groupings.map(Boxing::Groups).chain([Boxing::Chain]) {
 		let name = match &layout {

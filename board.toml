@@ -39,11 +39,6 @@ group_by = "importance"
 shown = ["repo", "assignees", "hours", "type", "blockers"]
 
 [[board.views]]
-name = "nothing"
-group_by = "nothing"
-shown = ["repo", "assignees", "importance", "hours", "type", "blockers"]
-
-[[board.views]]
 name = "chain"
 group_by = "chain"
 shown = ["repo", "number", "assignees", "importance", "hours", "type", "blockers"]

@@ -437,7 +437,6 @@ fn every_layout_is_a_view_of_the_team_under_its_own_name() {
 			layout("assignee", "assignee"),
 			layout("type", "type"),
 			layout("importance", "importance"),
-			layout("nothing", "nothing"),
 			layout("chain", "chain"),
 		])
 	);
