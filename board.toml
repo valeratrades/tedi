@@ -10,7 +10,7 @@ pull_requests = "preset:pull_requests"
 [[board.views]]
 name = "kanban"
 group_by = "state:kanban"
-shown = ["repo", "number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["repo", "number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated"]
 tints = { triage = "orange", selected = "blue", in_progress = "blue", in_review = "purple", done = "green" }
 
 [[board.views]]
@@ -21,24 +21,24 @@ shown = ["repo", "number", "assignees", "importance", "hours", "type", "labels",
 [[board.views]]
 name = "repo"
 group_by = "repo"
-shown = ["number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated"]
 
 [[board.views]]
 name = "assignee"
 group_by = "assignee"
-shown = ["repo", "number", "importance", "hours", "type", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["repo", "number", "importance", "hours", "type", "labels", "blockers", "prs", "updated"]
 
 [[board.views]]
 name = "type"
 group_by = "type"
-shown = ["repo", "number", "assignees", "importance", "hours", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["repo", "number", "assignees", "importance", "hours", "labels", "blockers", "prs", "updated"]
 
 [[board.views]]
 name = "importance"
 group_by = "importance"
-shown = ["repo", "number", "assignees", "hours", "type", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["repo", "number", "assignees", "hours", "type", "labels", "blockers", "prs", "updated"]
 
 [[board.views]]
 name = "chain"
 group_by = "chain"
-shown = ["repo", "number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated", "state:pull_requests"]
+shown = ["repo", "number", "assignees", "importance", "hours", "type", "labels", "blockers", "prs", "updated"]
