@@ -68,20 +68,7 @@ impl Ctx {
 
 	/// Every org, repo and milestone holding something on the board, from the top.
 	pub(super) fn places(&self) -> Vec<Offered> {
-		let points: Vec<Point> = {
-			let (board, orgs) = (self.board.read(), self.orgs());
-			let repos = board.cards.iter().map(|c| c.link.project()).chain(board.targets.iter().map(|t| t.link.repo_info()));
-			let mut points: Vec<Point> = Vec::new();
-			for point in repos.map(Point::Repo).chain(board.targets.iter().map(|t| Point::Milestone(t.link.clone()))) {
-				for p in std::iter::successors(Some(point), |p| p.above(&orgs)) {
-					if !points.contains(&p) {
-						points.push(p);
-					}
-				}
-			}
-			points
-		};
-		let mut offered: Vec<Offered> = points.into_iter().filter_map(|p| self.offered(p)).collect();
+		let mut offered: Vec<Offered> = self.points().into_iter().filter_map(|p| self.offered(p)).collect();
 		offered.sort_by_key(|o| self.path(&o.point).to_lowercase());
 		offered
 	}
@@ -91,7 +78,9 @@ impl Ctx {
 	pub(super) fn below(&self, at: Option<&Point>) -> Vec<Offered> {
 		let orgs = self.orgs();
 		let Some(at) = at else {
-			return self.places().into_iter().filter(|o| o.point.above(&orgs).is_none()).collect();
+			let mut tops: Vec<Offered> = self.points().into_iter().filter(|p| p.above(&orgs).is_none()).filter_map(|p| self.offered(p)).collect(); // counted only once kept: a count runs the query
+			tops.sort_by_key(|o| o.name.to_lowercase());
+			return tops;
 		};
 		let owned: Vec<Point> = {
 			let board = self.board.read();
@@ -107,6 +96,21 @@ impl Ctx {
 			offered.sort_by_key(|o| o.name.to_lowercase());
 		}
 		offered
+	}
+
+	/// Every org, repo and milestone the board's cards and targets are in, uncounted.
+	fn points(&self) -> Vec<Point> {
+		let (board, orgs) = (self.board.read(), self.orgs());
+		let repos = board.cards.iter().map(|c| c.link.project()).chain(board.targets.iter().map(|t| t.link.repo_info()));
+		let mut points: Vec<Point> = Vec::new();
+		for point in repos.map(Point::Repo).chain(board.targets.iter().map(|t| Point::Milestone(t.link.clone()))) {
+			for p in std::iter::successors(Some(point), |p| p.above(&orgs)) {
+				if !points.contains(&p) {
+					points.push(p);
+				}
+			}
+		}
+		points
 	}
 
 	/// `None`: it holds nothing on the board.
