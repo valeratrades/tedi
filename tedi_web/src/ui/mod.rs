@@ -864,6 +864,8 @@ enum Editing {
 	Own(String),
 	/// The team's, by path: saved, it becomes the viewer's own.
 	Team(String),
+	/// The open workspace's, as these terms: saved, it is applied.
+	Applied(Scope),
 }
 
 /// A sprint's panel, named by its milestone: titles repeat across repos.

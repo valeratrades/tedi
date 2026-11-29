@@ -13,7 +13,7 @@ use super::{
 	icons::{Glyph, Icon},
 	kit::{Btn, IconBtn, MenuItem, Picker, Style},
 };
-use crate::api::{Kept, LibraryEdit, Shelf};
+use crate::api::{Kept, LibraryEdit, Shelf, WorkspacePart};
 
 /// A point as the scope bar offers it.
 #[derive(Clone, PartialEq)]
@@ -143,7 +143,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 		let library = ctx.library.read();
 		let library = library.as_ref().expect("the editor opens from a loaded screen");
 		match &editing {
-			Editing::New(scope) => (String::new(), scope.clone()),
+			Editing::New(scope) | Editing::Applied(scope) => (String::new(), scope.clone()),
 			Editing::Own(path) => (path.clone(), library.scopes[path].clone()),
 			Editing::Team(path) => {
 				let at = ctx.scopes().into_iter().find(|s| s.path == *path).expect("offered from the team's");
@@ -152,6 +152,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 		}
 	};
 	let team = matches!(editing, Editing::Team(_));
+	let applied = matches!(editing, Editing::Applied(_));
 	let (initial_parent, initial_name) = match initial_path.rsplit_once(" / ") {
 		Some((parent, name)) => (Some(parent.to_string()), name.to_string()),
 		None => (None, initial_path.clone()),
@@ -203,6 +204,10 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 	let save = {
 		let (editing, path, scope) = (editing.clone(), path.clone(), scope.clone());
 		move |_| {
+			if applied {
+				ctx.edit_lens(WorkspacePart::Scope(Slice::Terms(scope.filter())));
+				return close();
+			}
 			let (editing, to, scope) = (editing.clone(), path.clone(), scope.clone());
 			spawn(async move {
 				if let Editing::Own(from) = &editing
@@ -237,7 +242,9 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 				div { class: "flex h-6 items-center gap-2",
 					Icon { glyph: Glyph::Scope, class: "size-4 text-chart-3" }
 					span { class: "text-h3 text-ink", match &editing { Editing::New(_) => "New scope", _ => "Edit scope" } }
-					if team {
+					if applied {
+						span { class: "flex items-center gap-1 text-caption text-ink-soft", Icon { glyph: Glyph::Scope, class: "size-3" } "this workspace" }
+					} else if team {
 						span { class: "flex items-center gap-1 text-caption text-ink-soft", Icon { glyph: Glyph::Users, class: "size-3" } "team · read-only" }
 					} else {
 						span { class: "flex items-center gap-1 text-caption text-primary-ink", Icon { glyph: Glyph::User, class: "size-3" } "mine" }
@@ -245,6 +252,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 					div { class: "flex-1" }
 					IconBtn { glyph: Glyph::X, title: "Close", onclick: move |_| close() }
 				}
+				if !applied {
 				div { class: "flex items-end gap-3",
 					label { class: "flex min-w-0 flex-1 flex-col gap-1.5",
 						span { class: "text-body-s font-medium text-ink-mid", "Name" }
@@ -265,6 +273,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 							}
 						}
 					}
+				}
 				}
 				div { class: "flex flex-col gap-1.5",
 					span { class: "text-body-s font-medium text-ink-mid", "Repos" }
@@ -375,9 +384,9 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 					Btn {
 						style: Style::Primary,
 						md: true,
-						disabled: name.read().trim().is_empty() || scope.is_empty(),
+						disabled: !applied && (name.read().trim().is_empty() || scope.is_empty()),
 						onclick: save,
-						if team { "Fork to my library" } else { "Save scope" }
+						if applied { "Apply" } else if team { "Fork to my library" } else { "Save scope" }
 					}
 				}
 			}

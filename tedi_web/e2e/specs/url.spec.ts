@@ -83,7 +83,7 @@ test("a workspace is in the query, and a scope picked in it is an edit, not a mo
   await expect.poll(async () => new URL(page.url()).searchParams.get("ws")).toBe("TriageDk");
   await expect(tab(page, "kanban")).toBeVisible();
   const desk = await at(page);
-  await page.getByRole("group", { name: "Scope", exact: true }).getByTitle("Double-click to start from elsewhere").dblclick({ position: { x: 8, y: 12 } });
+  await page.getByRole("group", { name: "Scope", exact: true }).getByTitle(/^Click to start from elsewhere/).click({ position: { x: 8, y: 12 } });
   await page.getByPlaceholder("scope…").locator("xpath=ancestor::div[2]").getByRole("button", { name: /^ev-main/ }).click();
   const scope = page.getByRole("group", { name: "Scope", exact: true });
   await expect(scope.getByRole("navigation")).toHaveText("ev-main");

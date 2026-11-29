@@ -52,10 +52,17 @@ pub(super) fn FilterBar() -> Element {
 }
 
 /// `repo:service-arb/* × +`: plain terms, whatever scope they were copied from; or
-/// `ev-main / service-arb / site ×`: a point of the chain. A double-click opens where else to start from.
+/// `ev-main / service-arb / site ×`: a point of the chain. A click opens where else to start from, a double-click
+/// the editor of these terms.
 #[component]
 fn ScopeLine(scope: Slice) -> Element {
+	let ctx = use_context::<Ctx>();
 	let mut open = use_signal(|| false);
+	let mut clicks = use_signal(|| 0u32); // the last click's, to know a double-click took it
+	let editable = match &scope {
+		Slice::Terms(_) | Slice::Point(Point::Org(_) | Point::Repo(_)) => Some(Scope::from(scope.terms(&ctx.orgs()))),
+		Slice::Point(Point::Milestone(_) | Point::Issue(_)) => None, // no terms say what they hold
+	};
 	let here = match &scope {
 		Slice::Point(point) => rsx! { Crumbs { point: point.clone() } },
 		Slice::Terms(terms) => rsx! { TermsHere { terms: terms.clone() } },
@@ -65,8 +72,30 @@ fn ScopeLine(scope: Slice) -> Element {
 			Popover { open: open(), on_open_change: move |v| open.set(v),
 				div {
 					class: if open() { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] bg-hover px-1 select-none" } else { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] px-1 select-none hover:bg-hover" },
-					title: "Double-click to start from elsewhere",
-					ondoubleclick: move |_| open.set(true),
+					title: if editable.is_some() { "Click to start from elsewhere, double-click to edit" } else { "Click to start from elsewhere" },
+					onclick: {
+						let edits = editable.is_some();
+						move |_| {
+							if open() || !edits {
+								return open.set(!open());
+							}
+							let n = *clicks.peek() + 1;
+							clicks.set(n);
+							spawn(async move {
+								gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await; // opened at once, the menu's backdrop would take the second click
+								if *clicks.peek() == n {
+									open.set(true);
+								}
+							});
+						}
+					},
+					ondoubleclick: move |_| {
+						let Some(scope) = editable.clone() else { return };
+						clicks += 1;
+						open.set(false);
+						let mut m = ctx.modal;
+						m.set(Some(Modal::Scope(Editing::Applied(scope))));
+					},
 					Icon { glyph: Glyph::Scope, class: "size-3.5 text-chart-3" }
 					{here}
 				}
@@ -94,7 +123,13 @@ fn Crumbs(point: Point) -> Element {
 						button {
 							r#type: "button",
 							class: "max-w-40 truncate text-body text-ink-soft hover:text-ink hover:underline",
-							onclick: { let at = at.clone(); move |_| ctx.scope_to(at.clone()) },
+							onclick: {
+								let at = at.clone();
+								move |e: MouseEvent| {
+									e.stop_propagation();
+									ctx.scope_to(at.clone());
+								}
+							},
 							{ctx.called(&at)}
 						}
 						span { class: "text-body text-ink-faint", "/" }
@@ -130,7 +165,8 @@ fn TermsHere(terms: Terms) -> Element {
 						aria_label: "Drop {term}",
 						onclick: {
 							let terms = terms.clone();
-							move |_| {
+							move |e: MouseEvent| {
+								e.stop_propagation();
 								let mut rest = terms.clone();
 								rest.remove(i);
 								narrow(rest.join(" "));
@@ -141,7 +177,7 @@ fn TermsHere(terms: Terms) -> Element {
 				}
 			}
 			if adding() {
-				div { class: "w-56",
+				div { class: "w-56", onclick: |e: MouseEvent| e.stop_propagation(),
 					NameForm {
 						placeholder: "repo:owner/*, is:issue, t:bug",
 						on_name: move |term: String| {
