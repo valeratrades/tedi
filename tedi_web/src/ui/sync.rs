@@ -192,7 +192,7 @@ impl Ctx {
 	/// `card` to `to` of `workflow`, from where it shows sitting: a hook's refusal says why, a clash lands
 	/// on the issue's tab.
 	pub(super) fn move_card(self, card: Card, workflow: String, to: State) {
-		let seen = card.states[&workflow].clone();
+		let seen = card.states.get(&workflow).expect("offered for a workflow it sits in").clone(); // a card in none is placed by the workflow's rules
 		self.submit(card.link, Op::Move { workflow, seen, to });
 	}
 

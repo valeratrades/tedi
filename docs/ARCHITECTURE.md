@@ -29,7 +29,7 @@ Labels follow the scheme `v_flakes/github/labels.nix` puts on every repo (`t:` t
 
 An issue's properties are **inherent** — what GitHub holds, edited only through the sync — or **extended**: tedi's own, kept beside the store (`.states.json` per project), never on GitHub, following `!mv`. The one extended kind is a workflow state. An instance holds workflows (`board` in its config) or asks the one that does (`home`, a `tedi web`): with a home no rule runs and no state is read here, and a move, a view and [what is picked up](#what-is-picked-up) are its answers, so a state is told the same everywhere.
 
-A **workflow** (`tedi_core::workflow`) is data a team declares in one self-contained file: an ordered tree of buckets (a state is a leaf; "forward" is preorder), each bucket's `on_enter` hooks, an intake (where an issue absent from the store sits), and rules. tedi ships presets (`kanban`, `pull_requests`) in the same format; a team forks one by copying it. Nothing in the framework knows a particular workflow.
+A **workflow** (`tedi_core::workflow`) is data a team declares in one self-contained file: an ordered tree of buckets (a state is a leaf; "forward" is preorder), each bucket's `on_enter` hooks, an intake if any (where an issue absent from the store sits; without one, it sits in no state until a rule or move places it), and rules. tedi ships presets (`kanban`, `pull_requests`) in the same format; a team forks one by copying it. Nothing in the framework knows a particular workflow.
 ```
 drop on a column / tedi move ─┐
 pull stores an issue ─► rules ┴► move(link, workflow, to, seen, mover)

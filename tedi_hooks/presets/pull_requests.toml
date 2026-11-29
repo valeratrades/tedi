@@ -1,6 +1,4 @@
 # Where a pull request stands, read off GitHub alone: nothing moves one by hand.
-intake = "draft"
-
 [[buckets]]
 name = "draft"
 on_enter = [{ builtin = "reject", reason = "a pull request's state moves it" }]

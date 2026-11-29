@@ -31,7 +31,7 @@ pub struct Card {
 	pub updated: Option<jiff::Timestamp>,
 	/// `None`: not read from GitHub since it was first stored.
 	pub created: Option<jiff::Timestamp>,
-	/// Where it sits in each workflow the board was loaded with.
+	/// Where it sits, in each of the board's workflows holding it.
 	pub states: BTreeMap<String, State>,
 	/// `None` once closed: rank orders open work only.
 	pub rank: Option<Rank>,
@@ -519,7 +519,7 @@ impl Sort {
 			SortKey::Number => by(hits, r, |i| Some(cards[i].link.number())),
 			SortKey::State(w) => {
 				let workflow = workflows.get(w).ok_or_else(|| WorkflowError::Unknown(w.clone()))?;
-				by(hits, r, |i| Some(workflow.order(&cards[i].states[w])))
+				by(hits, r, |i| cards[i].states.get(w).map(|s| workflow.order(s)))
 			}
 			SortKey::Importance => by(hits, r, |i| cards[i].importance.map(Reverse)),
 			SortKey::Hours => by(hits, r, |i| cards[i].hours),
@@ -836,7 +836,7 @@ pub enum Lift {
 /// above it in its group goes right above that one, and so does one outside `hits`. A workflow's states come
 /// in its order, every leaf present even when empty, and a further step counts as above: a blocker in an
 /// earlier one than what it blocks goes over to that one's. An open card a Bottlenecks presses on `within` stands
-/// no earlier than the workflow's leaf for it. Other keys sort by name, the ungrouped last.
+/// no earlier than the workflow's leaf for it; one in no state of the workflow is left out. Other keys sort by name, the ungrouped last.
 pub fn group(cards: &[Card], hits: &[usize], by: &GroupBy, workflows: &Trees, within: &Within) -> Result<Vec<(String, Vec<Placed>)>, WorkflowError> {
 	let open: HashMap<&IssueLink, usize> = cards.iter().enumerate().filter(|(_, c)| c.open()).map(|(i, c)| (&c.link, i)).collect();
 	let blockers: Vec<Vec<usize>> = cards
@@ -865,12 +865,14 @@ pub fn group(cards: &[Card], hits: &[usize], by: &GroupBy, workflows: &Trees, wi
 	};
 	if let GroupBy::State(w) = by {
 		let workflow = workflows.get(w).ok_or_else(|| WorkflowError::Unknown(w.clone()))?;
-		let all = reach(hits);
+		let hits: Vec<usize> = hits.iter().copied().filter(|&i| cards[i].states.contains_key(w)).collect();
+		let mut all = reach(&hits);
+		all.retain(|&i| cards[i].states.contains_key(w)); // `hits` stay its head
 		let mut step = vec![0; cards.len()];
 		let floor = workflow.bottlenecks.as_ref().map(|leaf| workflow.order(leaf));
 		let mut pressed = vec![false; cards.len()];
 		for &i in &all {
-			step[i] = workflow.order(&cards[i].states[w]);
+			step[i] = workflow.order(&cards[i].states[w]); // `all` holds only what sits in it
 			if let Some(floor) = floor
 				&& cards[i].open()
 				&& step[i] < floor
@@ -1400,7 +1402,7 @@ mod tests {
 			})
 			.to_vec();
 		let workflow = crate::workflow::Workflow {
-			intake: "triage".parse().unwrap(),
+			intake: Some("triage".parse().unwrap()),
 			bottlenecks: Some("selected".parse().unwrap()),
 			buckets,
 			rules: Vec::new(),

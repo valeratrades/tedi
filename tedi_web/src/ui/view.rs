@@ -495,7 +495,7 @@ fn use_drop(group: String) -> impl FnMut(DragEvent) + 'static {
 		};
 		let to = State::from_str(&group).expect("a workflow's columns are keyed by its leaves");
 		let Some(card) = ctx.card(&link) else { return }; // gone from the board since the drag began
-		if refused(&ctx, &card, &workflow, &to) || card.states[&workflow] == to {
+		if refused(&ctx, &card, &workflow, &to) || card.states.get(&workflow).is_none_or(|at| *at == to) {
 			return;
 		}
 		ctx.move_card(card, workflow, to);
@@ -518,7 +518,7 @@ fn Column(group: String) -> Element {
 	let shown = lanes.view.read().shown.clone();
 	let drawn = use_drawn(members.len());
 	let mut drop = use_drop(group.clone());
-	let here = |c: &tedi_core::board::Card| matches!(&by, GroupBy::State(w) if c.states[w].to_string() == group);
+	let here = |c: &tedi_core::board::Card| matches!(&by, GroupBy::State(w) if c.states.get(w).is_some_and(|s| s.to_string() == group));
 	// where the dragged card would land: its place in this column under the workspace's order
 	let landing = match (over(), dragged.read().as_ref(), &order) {
 		(true, Some(link), Some(order)) => cards.iter().position(|c| &c.link == link && !here(c)).map(|at| {
@@ -625,13 +625,13 @@ fn Stacked(view: View, groups: Groups) -> Element {
 					for leaf in ctx.workflows()[&workflow].leaves() {
 						MenuItem {
 							key: "{leaf}",
-							selected: card.states[&workflow] == leaf,
+							selected: card.states.get(&workflow) == Some(&leaf),
 							label: leaf.to_string(),
 							onclick: {
 								let (card, workflow, leaf) = (card.clone(), workflow.clone(), leaf.clone());
 								move |_| {
 									moving.set(None);
-									if !refused(&ctx, &card, &workflow, &leaf) && card.states[&workflow] != leaf {
+									if !refused(&ctx, &card, &workflow, &leaf) && card.states.get(&workflow) != Some(&leaf) {
 										ctx.move_card(card.clone(), workflow.clone(), leaf.clone());
 									}
 								}

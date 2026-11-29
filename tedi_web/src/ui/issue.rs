@@ -822,17 +822,17 @@ fn Title(link: IssueLink, current: String) -> Element {
 fn StatePicker(card: Card) -> Element {
 	let ctx = use_context::<Ctx>();
 	rsx! {
-		for (name , workflow) in ctx.workflows() {
-			Picker { key: "{name}", glyph: if name == "pull_requests" { Glyph::Pr } else { Glyph::Board }, label: format!("{name} / {}", card.states[&name]),
+		for (name , workflow , at) in ctx.workflows().into_iter().filter_map(|(n, w)| Some((n.clone(), w, card.states.get(&n)?.clone()))) {
+			Picker { key: "{name}", glyph: if name == "pull_requests" { Glyph::Pr } else { Glyph::Board }, label: format!("{name} / {at}"),
 				for leaf in workflow.leaves() {
 					MenuItem {
 						key: "{leaf}",
-						selected: card.states[&name] == leaf,
+						selected: at == leaf,
 						label: leaf.to_string(),
 						onclick: {
-							let (card, name, leaf) = (card.clone(), name.clone(), leaf.clone());
+							let (card, name, leaf, at) = (card.clone(), name.clone(), leaf.clone(), at.clone());
 							move |_| {
-								if card.states[&name] != leaf {
+								if at != leaf {
 									ctx.move_card(card.clone(), name.clone(), leaf.clone());
 								}
 							}

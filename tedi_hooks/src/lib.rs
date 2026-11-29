@@ -130,9 +130,9 @@ impl Hooks {
 		Ok((workflow, Self { on_enter, rules }))
 	}
 
-	/// Every `on_enter` hook of the buckets a move from `from` to `to` enters (those on `to`'s path below
-	/// where the two part), outermost first, each shown the same card.
-	pub fn enter(&self, workflow: &Workflow, card: &Card, from: &State, to: &State, mover: &Mover, now: Timestamp) -> Result<Entered, HookError> {
+	/// Every `on_enter` hook of the buckets a move from `from` (`None`: no state) to `to` enters (those on `to`'s
+	/// path below where the two part), outermost first, each shown the same card.
+	pub fn enter(&self, workflow: &Workflow, card: &Card, from: Option<&State>, to: &State, mover: &Mover, now: Timestamp) -> Result<Entered, HookError> {
 		let mut edits = Vec::new();
 		for bucket in self.entered(from, to) {
 			for loaded in &self.on_enter[&bucket] {
@@ -152,13 +152,13 @@ impl Hooks {
 		Ok(Entered::Edits(edits))
 	}
 
-	/// Where the first rule moving `card` off `current` sends it.
-	pub fn rule(&self, workflow: &Workflow, card: &Card, current: &State, now: Timestamp) -> Result<Option<State>, HookError> {
+	/// Where the first rule moving `card` off `current` (`None`: no state) sends it.
+	pub fn rule(&self, workflow: &Workflow, card: &Card, current: Option<&State>, now: Timestamp) -> Result<Option<State>, HookError> {
 		for loaded in &self.rules {
 			let mut out = Buffer::default();
 			self.call(loaded, workflow, card, now, Moment::Pulled { current }, &mut out)?;
 			if let Some(to) = out.move_to
-				&& &to != current
+				&& Some(&to) != current
 			{
 				workflow.leaf(&to).map_err(|e| HookError {
 					at: loaded.at.clone(),
@@ -170,8 +170,8 @@ impl Hooks {
 		Ok(None)
 	}
 
-	fn entered(&self, from: &State, to: &State) -> Vec<Vec<String>> {
-		let shared = from.names().iter().zip(to.names()).take_while(|(a, b)| a == b).count();
+	fn entered(&self, from: Option<&State>, to: &State) -> Vec<Vec<String>> {
+		let shared = from.map_or(0, |from| from.names().iter().zip(to.names()).take_while(|(a, b)| a == b).count());
 		(shared + 1..=to.names().len()).map(|n| to.names()[..n].to_vec()).collect()
 	}
 
@@ -206,8 +206,8 @@ struct Ctx<'a> {
 	at: Moment<'a>,
 }
 enum Moment<'a> {
-	Entering { from: &'a State, to: &'a State, mover: &'a Mover },
-	Pulled { current: &'a State },
+	Entering { from: Option<&'a State>, to: &'a State, mover: &'a Mover },
+	Pulled { current: Option<&'a State> },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Role {

@@ -47,12 +47,16 @@ pub struct Rejected(pub String);
 
 /// The card left the state the move was made against: nothing landed.
 #[derive(Debug, thiserror::Error)]
-#[error("{link} sits at {workflow}/{held} now, not {workflow}/{seen} as seen: move it from there")]
+#[error(
+	"{link} sits {} of {workflow} now, not {} as seen: move it from there",
+	.held.as_ref().map_or("in no state".into(), |s| format!("at {s}")),
+	.seen.as_ref().map_or("in no state".into(), |s| format!("at {s}"))
+)]
 pub struct MovedOn {
 	pub link: IssueLink,
 	pub workflow: String,
-	pub seen: State,
-	pub held: State,
+	pub seen: Option<State>,
+	pub held: Option<State>,
 }
 
 /// `link`'s card to `to` of `workflow`, made against it sitting at `seen` (`None`: wherever it sits).
@@ -69,18 +73,18 @@ pub async fn move_card(link: &Reached<IssueLink>, workflow: &str, to: &State, se
 		fetch_and_store_missing(std::slice::from_ref(link)).await; // created since the last pull, say
 	}
 	let card = stored_card(link, &workflows.trees).await?;
-	let held = &card.states[workflow];
-	let seen = seen.unwrap_or(held);
+	let held = card.states.get(workflow);
+	let seen = seen.or(held);
 	if held != seen {
 		return Err(MovedOn {
 			link: (**link).clone(),
 			workflow: workflow.into(),
-			seen: seen.clone(),
-			held: held.clone(),
+			seen: seen.cloned(),
+			held: held.cloned(),
 		}
 		.into());
 	}
-	if to == held {
+	if Some(to) == held {
 		return Ok(());
 	}
 	let edits = match workflows.hooks[workflow].enter(tree, &card, held, to, mover, now)? {
@@ -98,14 +102,14 @@ pub async fn move_card(link: &Reached<IssueLink>, workflow: &str, to: &State, se
 	let _store = lock_store().await?;
 	let repo = link.project();
 	let old = Local::load_states(repo)?;
-	let now_held = old.held.get(workflow).and_then(|issues| issues.get(&link.number())).unwrap_or(&tree.intake);
+	let now_held = old.held.get(workflow).and_then(|issues| issues.get(&link.number())).or(tree.intake.as_ref());
 	if now_held != seen {
 		// another move landed between ours reading and writing: its state stands, our edits landed all the same
 		return Err(MovedOn {
 			link: (**link).clone(),
 			workflow: workflow.into(),
-			seen: seen.clone(),
-			held: now_held.clone(),
+			seen: seen.cloned(),
+			held: now_held.cloned(),
 		}
 		.into());
 	}
@@ -126,11 +130,11 @@ pub(crate) async fn apply_rules(link: &IssueLink, workflows: &Workflows, moved: 
 		if moved.contains(&(link.clone(), name.clone())) {
 			continue;
 		}
-		let current = &card.states[name];
+		let current = card.states.get(name);
 		if let Some(to) = workflows.hooks[name].rule(tree, &card, current, now)? {
 			moved.insert((link.clone(), name.clone()));
 			let link = Reach::All.issue(link.clone())?; // a rule is the instance's own
-			move_card(&link, name, &to, Some(current), &Mover::Rule, workflows, SyncMode::Full, now).await?;
+			move_card(&link, name, &to, current, &Mover::Rule, workflows, SyncMode::Full, now).await?;
 		}
 	}
 	Ok(())

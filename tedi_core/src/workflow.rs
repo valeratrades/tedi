@@ -1,6 +1,6 @@
 //! A team's workflow: an ordered tree of buckets an issue sits in, what entering one does, and how a
 //! pull moves issues between them. Where each issue sits is tedi's own (an extended property), never
-//! GitHub's: absent, it sits in the intake. Hooks are named here only; running them is `tedi_hooks`'.
+//! GitHub's: absent, it sits in the intake, or in no state of a workflow without one. Hooks are named here only; running them is `tedi_hooks`'.
 
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -55,8 +55,9 @@ impl From<State> for String {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workflow {
-	/// Where an issue sits until something moves it.
-	pub intake: State,
+	/// Where an issue sits until something moves it; none: in no state of this workflow until something does.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub intake: Option<State>,
 	/// The leaf an open issue in the tree of a Bottlenecks is shown no earlier than; none: it makes no difference.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub bottlenecks: Option<State>,
@@ -88,7 +89,10 @@ impl Workflow {
 		if let Some(leaf) = &self.bottlenecks {
 			self.leaf(leaf)?;
 		}
-		self.leaf(&self.intake)
+		match &self.intake {
+			Some(intake) => self.leaf(intake),
+			None => Ok(()),
+		}
 	}
 
 	/// `state` names a leaf of this tree.
@@ -199,7 +203,7 @@ mod tests {
 	#[test]
 	fn leaves_in_preorder() {
 		let w = Workflow {
-			intake: "todo".parse().unwrap(),
+			intake: Some("todo".parse().unwrap()),
 			bottlenecks: None,
 			buckets: vec![
 				bucket("todo", vec![]),

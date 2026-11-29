@@ -104,6 +104,41 @@ async fn a_pull_cards_prs_by_their_state_beside_the_issues() {
 	");
 }
 
+/// `pull_requests` holds what a pull request's state moved there: an issue none moved sits in no state of it.
+#[tokio::test]
+async fn pull_requests_holds_an_issue_once_a_pull_request_moves_it() {
+	let ctx = TestContext::build();
+	std::fs::write(
+		ctx.xdg.inner.root.join("config/tedi.toml"),
+		"[board]\nviews = []\nworkflows = { pull_requests = \"preset:pull_requests\" }\n",
+	)
+	.unwrap();
+	let started = ctx.remote(&parse_virtual("- [ ] Started <!-- @mock_user https://github.com/o/r/issues/1 -->\n  body\n"), Some(Seed::new(0)));
+	ctx.remote_pr(&started, "https://github.com/o/r/pull/2", "draft");
+	ctx.remote(
+		&parse_virtual("- [ ] Unstarted <!-- @mock_user https://github.com/o/r/issues/7 -->\n  body\n"),
+		Some(Seed::new(0)),
+	);
+
+	let out = pull(&ctx);
+
+	assert!(out.status.success(), "stderr: {}", out.stderr);
+	ctx.set_issues_dir_override();
+	let workflows = Workflows::load(&[("pull_requests".to_string(), "preset:pull_requests".to_string())].into()).unwrap();
+	let board = board::load(&Reach::All, &workflows.trees).await.unwrap();
+	let mut issues: Vec<String> = board
+		.cards
+		.iter()
+		.filter(|c| c.pr.is_none())
+		.map(|c| format!("#{} {:?}", c.link.number(), c.states.get("pull_requests").map(ToString::to_string)))
+		.collect();
+	issues.sort();
+	insta::assert_snapshot!(issues.join("\n"), @r#"
+	#1 Some("draft")
+	#7 None
+	"#);
+}
+
 #[tokio::test]
 async fn a_pr_changed_since_is_reread_and_the_walk_stops_at_the_last_ones_newest() {
 	let ctx = TestContext::build();

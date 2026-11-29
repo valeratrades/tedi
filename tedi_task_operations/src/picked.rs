@@ -31,10 +31,13 @@ impl Picking {
 		let refuse = |why: String| HomeError::Refused(format!("`milestones.selected` is {}/{}: {why}", self.workflow, self.bucket));
 		let tree = trees.remove(&self.workflow).ok_or_else(|| refuse("the home holds no such workflow".into()))?;
 		tree.leaf(&self.bucket).map_err(|e| refuse(e.to_string()))?;
+		if tree.intake.is_none() {
+			return Err(refuse("it has no intake, for what leaves selected.md to go to".into()));
+		}
 		Ok(Placements {
 			placed: hits
 				.into_iter()
-				.map(|mut hit| (hit.link, hit.states.remove(&self.workflow).expect("a card sits in each of the trees")))
+				.map(|mut hit| (hit.link, hit.states.remove(&self.workflow).expect("a workflow with an intake holds every card")))
 				.collect(),
 			workflow: self.workflow.clone(),
 			tree,
@@ -106,7 +109,7 @@ impl Picking {
 		if !elsewhere.is_empty() {
 			let of = elsewhere.into_iter().collect::<Vec<_>>().join(",");
 			for mut hit in self.home.query(&format!("is:issue is:open repo:{of}")).await?.hits {
-				let at = hit.states.remove(&self.workflow).expect("a card sits in each of the trees");
+				let at = hit.states.remove(&self.workflow).expect("a workflow with an intake holds every card");
 				unassigned.insert(hit.link, at);
 			}
 		}
@@ -247,7 +250,7 @@ impl PickedTab {
 		let (listed, started) = (picked.doc.issue_links(), picked.links(true)?);
 		let (tree, bucket) = (&picked.answer.tree, &picked.answer.bucket);
 		for (link, at) in picked.answer.placed.iter().filter(|(l, _)| !sent.iter().any(|m| m.link == *l)) {
-			if *at == tree.intake && !listed.contains(link) {
+			if tree.intake.as_ref() == Some(at) && !listed.contains(link) {
 				println!("{link} sits in {at} as it is: taking it out of selected.md changes nothing");
 			}
 			if at == bucket && musts.contains(link) && !started.contains(&NodeLink::Issue(link.clone())) {
@@ -345,7 +348,7 @@ fn moves(picked: &Picked, musts: &[IssueLink]) -> Result<Vec<Move>> {
 		if link_local(link).is_some_and(|vi| vi.contents.state.is_closed()) {
 			continue; // closing is the home's own rule
 		}
-		push(link, Some(seen), &tree.intake);
+		push(link, Some(seen), tree.intake.as_ref().expect("refused when asked otherwise"));
 	}
 	Ok(out)
 }

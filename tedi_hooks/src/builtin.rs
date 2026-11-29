@@ -141,8 +141,8 @@ impl Hook for Builtin {
 					_ => unreachable!("loaded as a rule"),
 				};
 				let to = rule.to().expect("loaded as a rule");
-				let from = to.from.is_empty() || to.from.iter().any(|f| current.is_under(f.names()));
-				let forward = !to.forward_only || ctx.workflow.order(to.to) > ctx.workflow.order(current);
+				let from = to.from.is_empty() || current.is_some_and(|c| to.from.iter().any(|f| c.is_under(f.names())));
+				let forward = !to.forward_only || current.is_none_or(|c| ctx.workflow.order(to.to) > ctx.workflow.order(c));
 				if holds && from && forward {
 					out.move_to = Some(to.to.clone());
 				}

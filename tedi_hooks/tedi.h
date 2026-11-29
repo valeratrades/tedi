@@ -26,7 +26,7 @@ typedef struct TediHost {
   uint32_t abi_version;
   // JSON: `card` (as the board shows it), `params` (the hook's own, from the workflow file),
   // `workflow`, `now`; entering, `move` (`from`, `to`, `mover`: `{"person": login}` or `"rule"`);
-  // in a rule, `current`.
+  // in a rule, `current`. `from` and `current` are `null` for a card in no state of the workflow.
   struct TediStr (*context)(const struct TediCall *call);
   // Entering: sets `field` (`title`, `labels`, `assignees`, `body`, `state`, written as `tedi set`
   // takes them) to `value`, against the card shown. False when the field isn't one of those, or in a rule.

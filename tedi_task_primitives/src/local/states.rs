@@ -1,5 +1,5 @@
 //! Where each issue of a project sits in each workflow (`tedi_core::workflow`): tedi's own, kept beside
-//! the project's issues and never on GitHub. An issue absent sits in the workflow's intake.
+//! the project's issues and never on GitHub. An issue absent sits in the workflow's intake, if it has one.
 //!
 //! r[local.sink-only-mutation]
 

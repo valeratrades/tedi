@@ -469,15 +469,12 @@ pub(crate) fn pr_card(repo: crate::RepoInfo, pr: PullRequest, states: &States, t
 	})
 }
 
-/// Where issue `number` of `states`' project sits in each workflow: as held, else the intake.
+/// Where issue `number` of `states`' project sits in each workflow: as held, else the intake, if it has one.
 fn placed(states: &States, number: u64, trees: &Trees) -> Result<BTreeMap<String, State>> {
 	trees
 		.iter()
-		.map(|(name, tree)| {
-			let at = match states.held.get(name).and_then(|issues| issues.get(&number)) {
-				Some(held) => held.clone(),
-				None => tree.intake.clone(),
-			};
+		.filter_map(|(name, tree)| Some((name, tree, states.held.get(name).and_then(|issues| issues.get(&number)).or(tree.intake.as_ref())?.clone())))
+		.map(|(name, tree, at)| {
 			if let Err(e) = tree.leaf(&at) {
 				bail!(
 					"{}#{number} sits at {at} in {name}: {e}. Move it to a bucket {name} has (`tedi move`), or name its old one again",
