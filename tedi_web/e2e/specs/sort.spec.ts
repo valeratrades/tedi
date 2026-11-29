@@ -53,9 +53,10 @@ for (const [path, why] of [
   test(`a blocker from an earlier step, or from outside ${path.at(-1)}, is above what it blocks, edged as ${why}`, async ({ page }) => {
     await triage(page);
     for (const at of path) {
-      await page.getByRole("group", { name: "Scope", exact: true }).getByTitle(/^Click to start from elsewhere/).click({ position: { x: 8, y: 12 } });
+      if (!(await page.getByPlaceholder("scope…").isVisible())) await page.getByRole("group", { name: "Scope", exact: true }).getByTitle("Change the scope").click({ position: { x: 8, y: 12 } });
       await page.getByPlaceholder("scope…").locator("xpath=ancestor::div[2]").getByRole("button", { name: new RegExp(`^${at}`) }).click();
     }
+    await page.locator(".fixed.inset-0.z-40").click({ position: { x: 2, y: 2 } });
     await expect(page.getByRole("navigation", { name: "Scope" })).toHaveText(path.join("/"));
     const card = (title: string) => page.locator("[draggable=true]").filter({ has: page.getByRole("link", { name: title, exact: true }) });
     const titles = () => page.locator("[draggable=true] > div").locator('a.font-medium[href*="issue="]').allTextContents();

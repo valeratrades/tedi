@@ -1416,7 +1416,7 @@ fn Modals() -> Element {
 			match modal {
 				None => rsx! {},
 				Some(Modal::Account) => rsx! { account::AccountPanel {} },
-				Some(Modal::Scope(editing)) => rsx! { scope::ScopeEditor { key: "{editing:?}", editing } },
+				Some(Modal::Scope(editing)) => rsx! { scope::ScopeEditor { key: "{editing:?}", editing, on_done: move |()| close(false) } },
 				Some(Modal::Propose(item)) => rsx! { library::Propose { key: "{item:?}", item } },
 				Some(Modal::Help) => rsx! {
 					Dialog { open: true, on_open_change: close,

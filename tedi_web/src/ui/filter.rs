@@ -15,7 +15,7 @@ use super::{
 	icons::{Glyph, Icon},
 	kit::{IconBtn, Kbd, Menu, MenuItem},
 	library::NameForm,
-	scope::{Offered, glyph_at},
+	scope::{Offered, ScopeEditor, glyph_at},
 	toast,
 };
 use crate::api::{Item, Lens, WorkspacePart};
@@ -36,7 +36,7 @@ pub(super) fn FilterBar() -> Element {
 		div { class: if compact { "flex shrink-0 flex-col gap-2 border-b border-border-subtle bg-card p-2" } else { "flex shrink-0 flex-col gap-1.5 border-b border-border-subtle bg-card px-3 py-2" },
 			ScopeLine { scope: lens.scope.clone() }
 			div { class: if compact { "flex items-center gap-2" } else { "flex flex-wrap items-start gap-2" },
-				Search { key: "{of}", search: lens.search.clone() }
+				Search { key: "{of}", search: lens.search.clone(), scope: lens.scope.clone() }
 				if compact {
 					Popover { open: sorting(), on_open_change: move |v| sorting.set(v),
 						PopoverTrigger { class: "inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--control-radius)] text-ink-soft hover:bg-hover", aria_label: "Order", Icon { glyph: Glyph::Sort } }
@@ -52,13 +52,12 @@ pub(super) fn FilterBar() -> Element {
 }
 
 /// `repo:service-arb/* × +`: plain terms, whatever scope they were copied from; or
-/// `ev-main / service-arb / site ×`: a point of the chain. A click opens where else to start from, a double-click
-/// the editor of these terms.
+/// `ev-main / service-arb / site ×`: a point of the chain. A click opens where else to start from, beside the editor of
+/// what it is: a start picked is what the editor starts from.
 #[component]
 fn ScopeLine(scope: Slice) -> Element {
 	let ctx = use_context::<Ctx>();
 	let mut open = use_signal(|| false);
-	let mut clicks = use_signal(|| 0u32); // the last click's, to know a double-click took it
 	let editable = match &scope {
 		Slice::Terms(_) | Slice::Point(Point::Org(_) | Point::Repo(_)) => Some(Scope::from(scope.terms(&ctx.orgs()))),
 		Slice::Point(Point::Milestone(_) | Point::Issue(_)) => None, // no terms say what they hold
@@ -71,36 +70,22 @@ fn ScopeLine(scope: Slice) -> Element {
 		div { class: "flex min-h-7", role: "group", aria_label: "Scope",
 			Popover { open: open(), on_open_change: move |v| open.set(v),
 				div {
-					class: if open() { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] bg-hover px-1 select-none" } else { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] px-1 select-none hover:bg-hover" },
-					title: if editable.is_some() { "Click to start from elsewhere, double-click to edit" } else { "Click to start from elsewhere" },
-					onclick: {
-						let edits = editable.is_some();
-						move |_| {
-							if open() || !edits {
-								return open.set(!open());
-							}
-							let n = *clicks.peek() + 1;
-							clicks.set(n);
-							spawn(async move {
-								gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await; // opened at once, the menu's backdrop would take the second click
-								if *clicks.peek() == n {
-									open.set(true);
-								}
-							});
-						}
-					},
-					ondoubleclick: move |_| {
-						let Some(scope) = editable.clone() else { return };
-						clicks += 1;
-						open.set(false);
-						let mut m = ctx.modal;
-						m.set(Some(Modal::Scope(Editing::Applied(scope))));
-					},
+					class: if open() { "flex min-h-7 cursor-pointer flex-wrap items-center gap-2 rounded-[var(--control-radius)] bg-hover px-1" } else { "flex min-h-7 cursor-pointer flex-wrap items-center gap-2 rounded-[var(--control-radius)] px-1 hover:bg-hover" },
+					title: "Change the scope",
+					onclick: move |_| open.set(!open()),
 					Icon { glyph: Glyph::Scope, class: "size-3.5 text-chart-3" }
 					{here}
 				}
-				PopoverContent { align: "start", class: "flex w-[300px] flex-col gap-0.5 rounded-[var(--radius)] border border-border bg-popover p-1 text-ink",
-					StartFrom { scope, onpick: move |()| open.set(false) }
+				PopoverContent { align: "start", class: "flex w-[760px] max-w-[calc(100vw-1rem)] flex-col rounded-[var(--radius)] border border-border bg-popover p-1 text-ink md:flex-row",
+					div { class: "flex w-full shrink-0 flex-col gap-0.5 md:w-[300px]",
+						StartFrom { scope: scope.clone(), onleave: move |()| open.set(false) }
+					}
+					div { class: "flex min-w-0 flex-1 border-border-subtle max-md:border-t md:border-l",
+						match editable {
+							Some(edited) => rsx! { ScopeEditor { key: "{scope:?}", editing: Editing::Applied(edited), on_done: move |()| open.set(false) } },
+							None => rsx! { span { class: "px-3 py-2 text-body text-ink-soft", "No terms say what a milestone or an issue holds: start from terms to edit them." } },
+						}
+					}
 				}
 			}
 		}
@@ -194,9 +179,9 @@ fn TermsHere(terms: Terms) -> Element {
 }
 
 /// What the point it is at holds, orgs at the top; then the named scopes, starred first: one picked is copied onto
-/// the line. Each with its open cards.
+/// the line, and stays open to go further. Each with its open cards.
 #[component]
-fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
+fn StartFrom(scope: Slice, onleave: EventHandler<()>) -> Element {
 	let ctx = use_context::<Ctx>();
 	let mut needle = use_signal(String::new);
 	let library = ctx.library.read();
@@ -220,7 +205,7 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 			}
 		}
 		div { class: "flex max-h-80 flex-col gap-0.5 overflow-y-auto",
-			MenuItem { selected: false, glyph: Glyph::Scope, label: "All repos", meta: count(ctx.open_in(&Slice::default())), onclick: move |_| { onpick.call(()); ctx.start_from(None); } }
+			MenuItem { selected: false, glyph: Glyph::Scope, label: "All repos", meta: count(ctx.open_in(&Slice::default())), onclick: move |_| ctx.start_from(None) }
 			if !below.is_empty() {
 				span { class: "truncate px-2 pt-1.5 pb-0.5 text-overline text-ink-soft", if let Some(at) = at { "in {ctx.called(at)}" } else { "orgs" } }
 			}
@@ -231,10 +216,7 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 					glyph: glyph_at(&o.point),
 					label: o.name,
 					meta: count(o.open),
-					onclick: move |_| {
-						onpick.call(());
-						ctx.scope_to(o.point.clone());
-					},
+					onclick: move |_| ctx.scope_to(o.point.clone()),
 				}
 			}
 			if !scopes.is_empty() {
@@ -254,10 +236,7 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 								meta: count(ctx.open_in(&Slice::Terms(s.scope.filter()))),
 								onclick: {
 									let path = s.path.clone();
-									move |_| {
-										onpick.call(());
-										ctx.start_from(Some(path.clone()));
-									}
+									move |_| ctx.start_from(Some(path.clone()))
 								},
 							}
 						}
@@ -272,14 +251,14 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 				glyph: Glyph::Save,
 				label: "Save these terms as a scope…",
 				onclick: move |_| {
-					onpick.call(());
+					onleave.call(());
 					let mut m = ctx.modal;
 					m.set(Some(Modal::Scope(Editing::New(Scope::from(terms.clone())))));
 				},
 			}
 		}
 		button { r#type: "button", class: "flex h-7 items-center gap-2 rounded-[var(--control-radius)] px-2 hover:bg-hover",
-			onclick: move |_| { onpick.call(()); ctx.open(PanelId("library:scopes".into())); },
+			onclick: move |_| { onleave.call(()); ctx.open(PanelId("library:scopes".into())); },
 			Icon { glyph: Glyph::Pencil, class: "size-4 text-ink-soft" }
 			span { class: "flex-1 text-left text-body text-ink", "Edit scopes…" }
 			Kbd { "⌘⇧P" }
@@ -287,11 +266,22 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 	}
 }
 
-/// The search as typed; while it doesn't parse, the tiles stay on the last that did.
+/// The search as typed; while it doesn't parse, the tiles stay on the last that did. Flashed as the scope changes
+/// under it: what it leaves out is no longer what it did.
 #[component]
-fn Search(search: Query) -> Element {
+fn Search(search: Query, scope: Slice) -> Element {
 	let ctx = use_context::<Ctx>();
 	let mut typed = use_signal(|| search.to_string());
+	let mut seen = use_signal(|| scope.clone());
+	let mut flashes = use_signal(|| 0u32);
+	use_effect(use_reactive!(|scope| {
+		if *seen.peek() != scope {
+			seen.set(scope);
+			if !typed.peek().trim().is_empty() {
+				flashes += 1;
+			}
+		}
+	}));
 	use_effect(use_reactive!(|search| {
 		if typed.peek().parse::<Query>().ok().as_ref() != Some(&search) {
 			typed.set(search.to_string()); // rewritten by a facet or a chip
@@ -300,8 +290,11 @@ fn Search(search: Query) -> Element {
 	let error = typed.read().parse::<Query>().err().map(|e| e.to_string());
 	rsx! {
 		label {
-			class: if error.is_some() { "flex h-7 min-w-64 flex-1 items-center gap-2 rounded-[var(--control-radius)] border border-accent-error px-2" } else { "flex h-7 min-w-64 flex-1 items-center gap-2 rounded-[var(--control-radius)] border border-input px-2 focus-within:border-ring" },
+			class: if error.is_some() { "relative flex h-7 min-w-64 flex-1 items-center gap-2 rounded-[var(--control-radius)] border border-accent-error px-2" } else { "relative flex h-7 min-w-64 flex-1 items-center gap-2 rounded-[var(--control-radius)] border border-input px-2 focus-within:border-ring" },
 			title: error.unwrap_or_default(),
+			if flashes() > 0 {
+				span { key: "{flashes}", class: "pointer-events-none absolute -inset-px rounded-[var(--control-radius)] motion-safe:animate-scope-flash", "data-flash": "scope" }
+			}
 			Icon { glyph: Glyph::Search, class: "size-4 text-ink-soft" }
 			input {
 				class: "min-w-0 flex-1 bg-transparent text-mono text-ink outline-none placeholder:text-ink-faint",

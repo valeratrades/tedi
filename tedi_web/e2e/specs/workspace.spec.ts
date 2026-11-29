@@ -7,6 +7,13 @@ const at = (page: Page) => page.evaluate(() => location.pathname + location.sear
 const shelf = (page: Page, name: string) => page.locator("aside").getByRole("link", { name, exact: true });
 const scope = (page: Page, name: string) => page.locator("aside").getByRole("button", { name, exact: true });
 const line = (page: Page) => page.getByRole("group", { name: "Scope", exact: true });
+/** Opens the scope's panel, "Start from" beside the editor, unless it is open. */
+const scoping = async (page: Page) => {
+  if (!(await page.getByPlaceholder("scope…").isVisible())) await line(page).getByTitle("Change the scope").click({ position: { x: 8, y: 12 } });
+};
+/** A click past the open panel. */
+const away = (page: Page) => page.locator(".fixed.inset-0.z-40").click({ position: { x: 2, y: 2 } });
+const editor = (page: Page) => page.getByRole("group", { name: "Edit the scope", exact: true });
 /** What the open "Start from" offers. */
 const startable = (page: Page) => page.getByPlaceholder("scope…").locator("xpath=ancestor::div[2]");
 const search = (page: Page) => page.getByRole("textbox", { name: "Search", exact: true });
@@ -111,11 +118,12 @@ test("two tabs on two workspaces leave each other's alone", async ({ page, conte
 test("a scope is a starting point: its terms are copied, undone, edited apart", async ({ page }) => {
   await page.goto("/");
   await open(page, "Triage desk");
-  await page.getByRole("group", { name: "Scope", exact: true }).getByTitle(/^Click to start from elsewhere/).click({ position: { x: 8, y: 12 } });
+  await scoping(page);
   await startable(page).getByRole("button", { name: /^core/ }).click();
   await expect(line(page)).toContainText("repo:valeratrades/tedi,service-arb/*");
   await toast(page, "Started from core").getByRole("button", { name: "Undo" }).click();
   await expect(line(page)).toContainText("repo:service-arb/*");
+  await away(page);
 
   await scope(page, "core").click();
   await expect(line(page)).toContainText("repo:valeratrades/tedi,service-arb/*");
@@ -131,18 +139,20 @@ test("a scope is a starting point: its terms are copied, undone, edited apart", 
   await expect(line(page)).not.toContainText("repo:");
 });
 
-test("a double-click on the scope edits it, as the workspace's", async ({ page }) => {
+test("the scope's editor is beside Start from, starts from what is picked there, and applies to the workspace", async ({ page }) => {
   await page.goto("/");
   await open(page, "Triage desk");
-  await line(page).getByTitle(/double-click to edit$/).dblclick({ position: { x: 8, y: 12 } });
-  await expect(page.getByText("Edit scope", { exact: true })).toBeVisible();
-  const editor = page.locator(".fixed.inset-0").filter({ has: page.getByText("Edit scope", { exact: true }) });
+  await scoping(page);
+  await expect(editor(page)).toContainText("service-arb/*");
+  await startable(page).getByRole("button", { name: /^core/ }).click();
+  await expect(editor(page)).toContainText("valeratrades/tedi");
+  await editor(page).getByPlaceholder("a term (is:issue, t:bug) and Enter").fill("is:issue");
+  await editor(page).getByPlaceholder("a term (is:issue, t:bug) and Enter").press("Enter");
+  await editor(page).getByRole("button", { name: "Apply" }).click();
   await expect(page.getByPlaceholder("scope…")).toHaveCount(0);
-  await editor.getByPlaceholder("a term (is:issue, t:bug) and Enter").fill("is:issue");
-  await editor.getByPlaceholder("a term (is:issue, t:bug) and Enter").press("Enter");
-  await editor.getByRole("button", { name: "Apply" }).click();
-  await expect(line(page)).toContainText("repo:service-arb/*");
+  await expect(line(page)).toContainText("repo:valeratrades/tedi,service-arb/*");
   await expect(line(page)).toContainText("is:issue");
+  await expect(page.locator('[data-flash="scope"]'), "the search is flashed: it narrows what the new scope holds").toHaveCount(1);
   await page.waitForTimeout(SETTLED);
   expect((await library(page)).workspaces["Triage desk"].lens.scope).toContain("is:issue");
 });
@@ -152,10 +162,11 @@ test("a point of the chain is a scope: down by the picker, up by its crumbs, and
   await open(page, "Triage desk");
   const crumbs = line(page).getByRole("navigation");
   for (const [at, shown] of [["ev-main", "ev-main"], ["service-arb", "ev-main/service-arb"], ["review_archive", "ev-main/service-arb/review_archive"]]) {
-    await page.getByRole("group", { name: "Scope", exact: true }).getByTitle(/^Click to start from elsewhere/).click({ position: { x: 8, y: 12 } });
+    await scoping(page);
     await startable(page).getByRole("button", { name: new RegExp(`^${at}`) }).click();
     await expect(crumbs).toHaveText(shown);
   }
+  await away(page);
   await expect(line(page).getByRole("button", { name: "Add a term to the scope" })).toHaveCount(0);
   await crumbs.getByRole("button", { name: "service-arb" }).click();
   await expect(crumbs).toHaveText("ev-main/service-arb");

@@ -21,6 +21,13 @@
 	--size-tab: 32px;
 	--size-topbar: 40px;
 }
+@theme {
+	--animate-scope-flash: scope-flash 1.4s ease-out;
+	@keyframes scope-flash {
+		0%, 30% { box-shadow: 0 0 0 2px var(--color-ring); background: color-mix(in oklab, var(--color-ring) 18%, transparent); }
+		100% { box-shadow: 0 0 0 2px transparent; background: transparent; }
+	}
+}
 @theme inline {
 	--color-tint-gray: var(--tint-gray);
 	--color-tint-brown: var(--tint-brown);

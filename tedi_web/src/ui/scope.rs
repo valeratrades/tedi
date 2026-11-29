@@ -137,7 +137,7 @@ pub(super) fn glyph_at(point: &Point) -> Glyph {
 }
 
 #[component]
-pub(super) fn ScopeEditor(editing: Editing) -> Element {
+pub(super) fn ScopeEditor(editing: Editing, on_done: EventHandler<()>) -> Element {
 	let ctx = use_context::<Ctx>();
 	let (initial_path, initial) = {
 		let library = ctx.library.read();
@@ -165,10 +165,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 	let mut term = use_signal(String::new);
 	let mut bad = use_signal(|| None::<String>);
 	let nested = initial.children.clone();
-	let close = move || {
-		let mut m = ctx.modal;
-		m.set(None);
-	};
+	let close = move || on_done.call(());
 	let board = ctx.board.read();
 	let mut known: Vec<String> = board.cards.iter().map(|c| c.link.project().to_string()).collect();
 	known.extend(known.clone().iter().map(|r| format!("{}/*", r.split('/').next().expect("owner/repo"))));
@@ -233,12 +230,7 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 		}
 		typed.set(String::new());
 	};
-	rsx! {
-		div { class: "fixed inset-0 z-[100] flex items-center justify-center bg-scrim p-4", onclick: move |_| close(),
-			div {
-				class: "flex w-[560px] max-w-full flex-col gap-4 rounded-[10px] border border-border bg-popover px-5 py-4 text-ink",
-				onclick: |e: MouseEvent| e.stop_propagation(),
-				onkeydown: move |e: KeyboardEvent| if e.key() == Key::Escape { close() },
+	let body = rsx! {
 				div { class: "flex h-6 items-center gap-2",
 					Icon { glyph: Glyph::Scope, class: "size-4 text-chart-3" }
 					span { class: "text-h3 text-ink", match &editing { Editing::New(_) => "New scope", _ => "Edit scope" } }
@@ -250,7 +242,9 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 						span { class: "flex items-center gap-1 text-caption text-primary-ink", Icon { glyph: Glyph::User, class: "size-3" } "mine" }
 					}
 					div { class: "flex-1" }
-					IconBtn { glyph: Glyph::X, title: "Close", onclick: move |_| close() }
+					if !applied {
+						IconBtn { glyph: Glyph::X, title: "Close", onclick: move |_| close() }
+					}
 				}
 				if !applied {
 				div { class: "flex items-end gap-3",
@@ -389,6 +383,19 @@ pub(super) fn ScopeEditor(editing: Editing) -> Element {
 						if applied { "Apply" } else if team { "Fork to my library" } else { "Save scope" }
 					}
 				}
+	};
+	if applied {
+		return rsx! {
+			div { class: "flex min-w-0 flex-1 flex-col gap-4 px-3 py-2", role: "group", aria_label: "Edit the scope", {body} }
+		};
+	}
+	rsx! {
+		div { class: "fixed inset-0 z-[100] flex items-center justify-center bg-scrim p-4", onclick: move |_| close(),
+			div {
+				class: "flex w-[560px] max-w-full flex-col gap-4 rounded-[10px] border border-border bg-popover px-5 py-4 text-ink",
+				onclick: |e: MouseEvent| e.stop_propagation(),
+				onkeydown: move |e: KeyboardEvent| if e.key() == Key::Escape { close() },
+				{body}
 			}
 		}
 	}
