@@ -51,8 +51,8 @@ pub(super) fn FilterBar() -> Element {
 	}
 }
 
-/// `[Start from ▾] repo:service-arb/* × +`: plain terms, whatever scope they were copied from; or
-/// `[Start from ▾] ev-main / service-arb / site ×`: a point of the chain.
+/// `repo:service-arb/* × +`: plain terms, whatever scope they were copied from; or
+/// `ev-main / service-arb / site ×`: a point of the chain. A double-click opens where else to start from.
 #[component]
 fn ScopeLine(scope: Slice) -> Element {
 	let mut open = use_signal(|| false);
@@ -61,18 +61,19 @@ fn ScopeLine(scope: Slice) -> Element {
 		Slice::Terms(terms) => rsx! { TermsHere { terms: terms.clone() } },
 	};
 	rsx! {
-		div { class: "flex min-h-7 flex-wrap items-center gap-2", role: "group", aria_label: "Scope",
+		div { class: "flex min-h-7", role: "group", aria_label: "Scope",
 			Popover { open: open(), on_open_change: move |v| open.set(v),
-				PopoverTrigger { class: if open() { "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] border border-ring px-2" } else { "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] border border-border px-2 hover:bg-hover" },
+				div {
+					class: if open() { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] bg-hover px-1 select-none" } else { "flex min-h-7 cursor-default flex-wrap items-center gap-2 rounded-[var(--control-radius)] px-1 select-none hover:bg-hover" },
+					title: "Double-click to start from elsewhere",
+					ondoubleclick: move |_| open.set(true),
 					Icon { glyph: Glyph::Scope, class: "size-3.5 text-chart-3" }
-					span { class: "text-body font-medium text-ink", "Start from" }
-					Icon { glyph: Glyph::ChevronDown, class: "size-3.5 text-ink-soft" }
+					{here}
 				}
 				PopoverContent { align: "start", class: "flex w-[300px] flex-col gap-0.5 rounded-[var(--radius)] border border-border bg-popover p-1 text-ink",
 					StartFrom { scope, onpick: move |()| open.set(false) }
 				}
 			}
-			{here}
 		}
 	}
 }
@@ -116,6 +117,9 @@ fn TermsHere(terms: Terms) -> Element {
 		Err(e) => ctx.say("scope", toast::Tone::Error, e.to_string(), None),
 	};
 	rsx! {
+			if terms.is_empty() {
+				span { class: "text-body text-ink-soft", "All repos" }
+			}
 			for (i , term) in terms.iter().cloned().enumerate() {
 				span { key: "{i}-{term}", class: "inline-flex h-5 max-w-full items-center gap-1 rounded-[var(--control-radius)] bg-secondary pr-1 pl-1.5 text-mono-s text-ink-mid",
 					span { class: "truncate", "{term}" }
@@ -169,6 +173,7 @@ fn StartFrom(scope: Slice, onpick: EventHandler<()>) -> Element {
 	let below: Vec<Offered> = ctx.below(at).into_iter().filter(|o| found(&o.name)).collect();
 	scopes.retain(|s| found(&s.path));
 	rsx! {
+		span { class: "px-2 pt-1 pb-0.5 text-overline text-ink-soft", "Start from" }
 		div { class: "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] border border-border-subtle px-2",
 			Icon { glyph: Glyph::Search, class: "size-3.5 text-ink-faint" }
 			input {

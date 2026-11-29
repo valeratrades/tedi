@@ -53,7 +53,7 @@ for (const [path, why] of [
   test(`a blocker from an earlier step, or from outside ${path.at(-1)}, is above what it blocks, edged as ${why}`, async ({ page }) => {
     await triage(page);
     for (const at of path) {
-      await page.getByRole("button", { name: "Start from" }).click();
+      await page.getByRole("group", { name: "Scope", exact: true }).getByTitle("Double-click to start from elsewhere").dblclick({ position: { x: 8, y: 12 } });
       await page.getByPlaceholder("scope…").locator("xpath=ancestor::div[2]").getByRole("button", { name: new RegExp(`^${at}`) }).click();
     }
     await expect(page.getByRole("navigation", { name: "Scope" })).toHaveText(path.join("/"));

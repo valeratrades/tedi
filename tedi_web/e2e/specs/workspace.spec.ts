@@ -111,7 +111,7 @@ test("two tabs on two workspaces leave each other's alone", async ({ page, conte
 test("a scope is a starting point: its terms are copied, undone, edited apart", async ({ page }) => {
   await page.goto("/");
   await open(page, "Triage desk");
-  await page.getByRole("button", { name: "Start from" }).click();
+  await page.getByRole("group", { name: "Scope", exact: true }).getByTitle("Double-click to start from elsewhere").dblclick({ position: { x: 8, y: 12 } });
   await startable(page).getByRole("button", { name: /^core/ }).click();
   await expect(line(page)).toContainText("repo:valeratrades/tedi,service-arb/*");
   await toast(page, "Started from core").getByRole("button", { name: "Undo" }).click();
@@ -136,7 +136,7 @@ test("a point of the chain is a scope: down by the picker, up by its crumbs, and
   await open(page, "Triage desk");
   const crumbs = line(page).getByRole("navigation");
   for (const [at, shown] of [["ev-main", "ev-main"], ["service-arb", "ev-main/service-arb"], ["review_archive", "ev-main/service-arb/review_archive"]]) {
-    await page.getByRole("button", { name: "Start from" }).click();
+    await page.getByRole("group", { name: "Scope", exact: true }).getByTitle("Double-click to start from elsewhere").dblclick({ position: { x: 8, y: 12 } });
     await startable(page).getByRole("button", { name: new RegExp(`^${at}`) }).click();
     await expect(crumbs).toHaveText(shown);
   }
