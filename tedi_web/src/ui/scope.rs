@@ -2,6 +2,8 @@
 //! ScopeEditor): name, the scope it nests in, the repos it covers — explicit or patterns, with their live count —
 //! and the terms every card holds. Saved, it is a starting point: no workspace it was applied to follows it.
 
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
 use dioxus::prelude::*;
 use tedi_core::{
 	board::{Query, Scope, Slice, Terms},
@@ -14,6 +16,16 @@ use super::{
 	kit::{Btn, IconBtn, MenuItem, Picker, Style},
 };
 use crate::api::{Kept, LibraryEdit, Shelf, WorkspacePart};
+
+/// Open cards per scope, as `open_in` counted them since the board or setup last changed: a count runs a query
+/// over every card.
+#[derive(Clone, Default)]
+pub(super) struct Counted(Rc<RefCell<HashMap<String, usize>>>);
+impl PartialEq for Counted {
+	fn eq(&self, other: &Self) -> bool {
+		Rc::ptr_eq(&self.0, &other.0)
+	}
+}
 
 /// A point as the scope bar offers it.
 #[derive(Clone, PartialEq)]
@@ -56,6 +68,11 @@ impl Ctx {
 
 	/// Open cards `scope` leaves in; `None` before they arrive.
 	pub(super) fn open_in(&self, scope: &Slice) -> Option<usize> {
+		let counted = self.counted.read().clone();
+		let key = scope.to_string();
+		if let Some(n) = counted.0.borrow().get(&key) {
+			return Some(*n);
+		}
 		let q: Query = "is:open".parse().expect("a constant, valid query");
 		let mut narrowed = q.clone();
 		narrowed.narrow(&scope.terms(&self.orgs()));
@@ -63,7 +80,9 @@ impl Ctx {
 			return None;
 		}
 		let within = self.left_in(scope)?;
-		Some(q.run(&within, &self.board.read().cards, self.me().as_deref()).expect("clauses run").len())
+		let n = q.run(&within, &self.board.read().cards, self.me().as_deref()).expect("clauses run").len();
+		counted.0.borrow_mut().insert(key, n);
+		Some(n)
 	}
 
 	/// Every org, repo and milestone holding something on the board, from the top.

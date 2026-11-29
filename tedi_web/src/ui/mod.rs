@@ -105,6 +105,7 @@ struct Ctx {
 	reading: Signal<Reading>,
 	/// What is shown: `stored` with `pending` over it.
 	board: Memo<Board>,
+	counted: Memo<scope::Counted>,
 	/// Edits that came back clashing, shown on their issue until answered.
 	conflicts: Signal<HashMap<IssueLink, Conflict>>,
 	panels: Signal<Vec<DockPanel>>,
@@ -993,6 +994,7 @@ fn Shell() -> Element {
 			let (stored, pending) = (Signal::new(Board::default()), Signal::new(Vec::new()));
 			let (setup, library, unsaved) = (Signal::new(None), Signal::new(None), Signal::new(Vec::new()));
 			let (workspace, viewing) = (Signal::new(None), Signal::new(None));
+			let board = Memo::new(move || sync::shown(&stored.read(), &pending.read()));
 			Ctx {
 				setup,
 				library,
@@ -1005,7 +1007,11 @@ fn Shell() -> Element {
 				pending,
 				made: Signal::new(HashMap::new()),
 				reading: Signal::new(Reading::Idle),
-				board: Memo::new(move || sync::shown(&stored.read(), &pending.read())),
+				board,
+				counted: Memo::new(move || {
+					(board.read(), setup.read());
+					scope::Counted::default()
+				}),
 				conflicts: Signal::new(HashMap::new()),
 				panels: Signal::new(Vec::new()),
 				api: Signal::new(None),
