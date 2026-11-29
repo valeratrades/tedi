@@ -6,8 +6,8 @@
 ![Build time](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-build.json)
 ![Test time](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-test.json)
 <br>
-[![errors](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-errors.json)](https://github.com/valeratrades/tedi/actions/workflows/errors.yml?query=branch%3Amain)
-[![warnings](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-warnings.json)](https://github.com/valeratrades/tedi/actions/workflows/warnings.yml?query=branch%3Amain)
+[![errors](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-errors.json)](https://github.com/EV-Main/tedi/actions/workflows/errors.yml?query=branch%3Amain)
+[![warnings](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/valeratrades/b48e6f02c61942200e7d1e3eeabf9bcb/raw/tedi-warnings.json)](https://github.com/EV-Main/tedi/actions/workflows/warnings.yml?query=branch%3Amain)
 
 Personal productivity CLI for task tracking, time management, and GitHub issue integration.
 

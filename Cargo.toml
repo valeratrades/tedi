@@ -18,7 +18,7 @@ version = "0.20.0"
 edition = "2024"
 authors = ["Valeriy Sakharov <valeratrades@gmail.com>"]
 license = "BlueOak-1.0.0"
-repository = "https://github.com/valeratrades/tedi"
+repository = "https://github.com/EV-Main/tedi"
 
 [workspace.dependencies]
 tedi_adapters = { path = "tedi_adapters", version = "0.20.0" }

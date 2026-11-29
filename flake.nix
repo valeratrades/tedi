@@ -45,7 +45,7 @@
               inherit oldestSupportedVersion;
               enable = true;
               publishCachix = "valeratrades";
-              containerRelease = { registry = "ghcr.io/valeratrades"; };
+              containerRelease = { registry = "ghcr.io/ev-main"; };
               jobs.default = true;
               jobs.errors.install = jobDeps;
               jobs.warnings.install = jobDeps;
@@ -123,7 +123,7 @@
           };
           # What the team instance and `nix run .#dev` show; `source` is where that file lives, for its history and proposals.
           teamBoard = pkgs.lib.recursiveUpdate (builtins.fromTOML (builtins.readFile ./board.toml)) {
-            board.source = { repo = "valeratrades/tedi"; path = "board.toml"; branch = "main"; };
+            board.source = { repo = "EV-Main/tedi"; path = "board.toml"; branch = "main"; };
           };
           # The team instance, at evinvest.ltd/team/tasks: its own store on the volume, git-initialized on first boot.
           board = pkgs.writeShellApplication {
