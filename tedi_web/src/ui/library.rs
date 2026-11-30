@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use ev_lib::uikit_dioxus::*;
 use tedi_core::board::GroupBy;
-use tilers_dioxus::{PanelId, model::serial};
+use tilers::dioxus::{PanelId, model::serial};
 
 use super::{
 	Ctx, Modal,
@@ -195,7 +195,7 @@ fn Thumb(construction: Construction, #[props(default)] large: bool) -> Element {
 			}
 		}
 		Construction::Workspace(Workspace { tiles, .. }) => {
-			let layout = tiles.get(&tilers_dioxus::Band::Xl).or_else(|| tiles.values().next());
+			let layout = tiles.get(&tilers::dioxus::Band::Xl).or_else(|| tiles.values().next());
 			let cells = layout.and_then(|l| serial::load(l).ok()).map(|g| g.cells).unwrap_or_default(); // an unreadable layout draws empty: Open says why
 			let (cols, rows) = (
 				cells.iter().map(|c| c.x + c.w).max().unwrap_or(1).max(1),

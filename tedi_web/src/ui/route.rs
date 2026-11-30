@@ -7,7 +7,7 @@ use std::{fmt, str::FromStr};
 use dioxus::{core::spawn_forever, prelude::*};
 use futures::StreamExt as _;
 use tedi_core::IssueLink;
-use tilers_dioxus::{PanelId, model::serial};
+use tilers::dioxus::{PanelId, model::serial};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
 use super::{Ctx, floating_issues, toast::Tone};

@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use ev_lib::uikit_dioxus::{Popover, PopoverContent, PopoverTrigger};
-use tilers_dioxus::{Band, PanelId};
+use tilers::dioxus::{Band, PanelId};
 
 use super::{
 	Ctx, Modal,

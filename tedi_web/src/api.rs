@@ -13,7 +13,7 @@ use tedi_core::{
 	conflict::{CommentEdit, Edited, FieldEdit},
 	workflow::{State, Trees},
 };
-use tilers_core::Band;
+use tilers::core::Band;
 
 /// A dock's layout per band, as tilers saves it: a phone's is not a desktop's.
 pub type Arrangement = BTreeMap<Band, String>;

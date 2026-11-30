@@ -420,7 +420,7 @@ pub async fn catalog(headers: &HeaderMap) -> Result<Catalog> {
 	Ok(Catalog { entries })
 }
 
-pub async fn share(headers: &HeaderMap, item: Item, bands: Vec<tilers_core::Band>) -> Result<ShareLink> {
+pub async fn share(headers: &HeaderMap, item: Item, bands: Vec<tilers::core::Band>) -> Result<ShareLink> {
 	let me = viewer(headers)?;
 	let workspace = matches!(item, Item::Workspace(_));
 	if workspace == bands.is_empty() {
@@ -1311,7 +1311,7 @@ fn source_repo(source: &Source) -> Result<RepoInfo> {
 
 /// The views a dock layout holds.
 fn viewed(layout: &str) -> Result<Vec<String>> {
-	let grid = tilers_core::model::serial::load(layout).map_err(|e| eyre!("a kept layout doesn't load: {e:?}"))?;
+	let grid = tilers::core::model::serial::load(layout).map_err(|e| eyre!("a kept layout doesn't load: {e:?}"))?;
 	Ok(grid
 		.cells
 		.iter()

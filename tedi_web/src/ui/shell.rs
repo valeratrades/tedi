@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use ev_lib::uikit_dioxus::{Popover, PopoverContent, PopoverTrigger, Sheet, SheetContent};
 use tedi_core::board::Slice;
-use tilers_dioxus::{Band, PanelId};
+use tilers::dioxus::{Band, PanelId};
 
 use super::{
 	Ctx, Editing, Modal,

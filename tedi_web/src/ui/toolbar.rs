@@ -20,7 +20,7 @@ pub(super) fn ViewToolbar(view: View, defined: View, count: Option<usize>, edit:
 			Picker { glyph: Glyph::Fields, label: format!("{} fields", view.shown.len()), FieldsMenu { shown: view.shown.clone(), edit } }
 			div { class: "flex-1" }
 			span { class: "shrink-0 px-1 text-mono-s text-ink-soft", if let Some(count) = count { "{count} cards" } }
-			tilers_dioxus::LockToggle {}
+			tilers::dioxus::LockToggle {}
 			Keep { view, defined }
 		}
 	}
@@ -91,7 +91,7 @@ pub(super) fn Keep(view: View, defined: View) -> Element {
 		spawn(async move {
 			if ctx.keep(LibraryEdit::Keep(Kept::View(kept))).await {
 				ctx.say("saved", super::toast::Tone::Success, format!("Saved \"{name}\" in your views"), None);
-				ctx.open(tilers_dioxus::PanelId(format!("view:{name}")));
+				ctx.open(tilers::dioxus::PanelId(format!("view:{name}")));
 			}
 		});
 	});

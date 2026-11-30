@@ -7116,8 +7116,7 @@ dependencies = [
  "strum",
  "tedi_core",
  "tedi_task_operations",
- "tilers_core",
- "tilers_dioxus",
+ "tilers",
  "tokio",
  "tokio-stream",
  "toml 1.2.1+spec-1.1.0",
@@ -7308,10 +7307,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "tilers_core"
-version = "0.5.0"
+name = "tilers"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b76f2aea9f23f7ade8a93a1d9cb280732cbda36e63d47c71b17135f36df35f7"
+checksum = "61e50f498cd520aad590aa937f98f542551f6444edf6c3490b27cb5bec5d25af"
+dependencies = [
+ "tilers_core",
+ "tilers_dioxus",
+]
+
+[[package]]
+name = "tilers_core"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04fc14b758397b2d736b643c1e28811a8f1ccb857ce590e3dcb810907036e73e"
 dependencies = [
  "ev_lib 0.33.0",
  "serde",
@@ -7322,9 +7331,9 @@ dependencies = [
 
 [[package]]
 name = "tilers_dioxus"
-version = "0.5.0"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bc2975076cba48ef07d7cbedddf32983c5685f84054f2fa96772bb4299feec9"
+checksum = "44922adaef1cf17fab27a24b6b5d7f45bc305bc3b292263a01bee03cba3bd147"
 dependencies = [
  "dioxus",
  "tilers_core",

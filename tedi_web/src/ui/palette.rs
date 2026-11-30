@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use ev_lib::uikit_dioxus::use_command_palette_shortcut;
 use tedi_core::chain::Point;
-use tilers_dioxus::PanelId;
+use tilers::dioxus::PanelId;
 
 use super::{
 	Ctx, Editing, Modal,

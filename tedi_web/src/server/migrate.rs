@@ -249,7 +249,7 @@ fn views_of(columns: &ColumnLayouts, library: &mut Library, settings: &Settings)
 
 /// `layout` with each view's tab as `to` names it, once, and without those of panels there are no more.
 fn retitled(who: &str, layout: &str, to: impl Fn(&str) -> String) -> String {
-	use tilers_core::model::{PanelId, serial};
+	use tilers::core::model::{PanelId, serial};
 	let mut grid = match serial::load(layout) {
 		Ok(grid) => grid,
 		Err(e) => {
@@ -523,7 +523,7 @@ fn lens(who: &str, scope: Terms, tiles: &Arrangement, view: impl Fn(&str) -> Opt
 }
 
 fn shown_in(layout: &str) -> Result<Option<String>> {
-	let mut grid = tilers_core::model::serial::load(layout).map_err(|e| eyre!("a kept layout doesn't load: {e:?}"))?;
+	let mut grid = tilers::core::model::serial::load(layout).map_err(|e| eyre!("a kept layout doesn't load: {e:?}"))?;
 	grid.cells.sort_by_key(|c| std::cmp::Reverse(c.w * c.h));
 	let up = grid.cells.iter().find_map(|c| c.group.active_panel().0.strip_prefix("view:").map(str::to_string));
 	Ok(up.or(viewed(layout)?.into_iter().next()))

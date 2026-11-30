@@ -9,7 +9,7 @@ use tedi_core::{
 	board::{Card, Shown, Slice},
 	chain::Point,
 };
-use tilers_dioxus::{Band, DockPanel, Group, MinSize, PackedApi, PackedArea, PanelId, model::packed::GridState};
+use tilers::dioxus::{Band, DockPanel, Group, MinSize, PackedApi, PackedArea, PanelId, model::packed::GridState};
 
 use super::{
 	Ctx, Seen,

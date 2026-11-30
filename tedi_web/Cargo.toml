@@ -26,7 +26,7 @@ web = [
     "dioxus/web",
     "dioxus-fullstack/web",
     "dep:ev_lib",
-    "dep:tilers_dioxus",
+    "tilers/dioxus",
     "dep:web-sys",
     "dep:wasm-bindgen",
     "dep:getrandom",
@@ -77,8 +77,7 @@ sha2 = { workspace = true, optional = true }
 strum.workspace = true
 tedi_core.workspace = true
 tedi_task_operations = { workspace = true, optional = true }
-tilers_core.workspace = true
-tilers_dioxus = { workspace = true, features = ["web"], optional = true }
+tilers.workspace = true
 tokio = { workspace = true, features = ["sync", "net", "time", "macros"], optional = true }
 tokio-stream = { workspace = true, features = ["sync"], optional = true }
 toml = { workspace = true, optional = true }

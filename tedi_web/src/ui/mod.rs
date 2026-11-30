@@ -40,7 +40,7 @@ use tedi_core::{
 	conflict::{CommentEdit, Conflict, Edited},
 	workflow::Workflow,
 };
-use tilers_dioxus::{
+use tilers::dioxus::{
 	Band, DockPanel, Group, GroupId, MinSize, PackedApi, PackedArea, PackedGrid, PanelId, Tile,
 	model::{packed::GridState, serial},
 };

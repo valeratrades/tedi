@@ -10,7 +10,7 @@ use tedi_core::{
 	board::{GroupBy, Lift, Order, Placed, Shown, Target, Within, group},
 	workflow::State,
 };
-use tilers_dioxus::{Band, Config, DockPanel, Group, LockScope, MinSize, PackedApi, PackedArea, PanelId, Tile, model::packed::GridState};
+use tilers::dioxus::{Band, Config, DockPanel, Group, LockScope, MinSize, PackedApi, PackedArea, PanelId, Tile, model::packed::GridState};
 
 pub(super) use super::card::CardView;
 use super::{

@@ -7,7 +7,7 @@ use tedi_core::{
 	board::{Order, Query, Scope, Slice, Sort, SortKey, Terms},
 	chain::Point,
 };
-use tilers_dioxus::{Band, PanelId};
+use tilers::dioxus::{Band, PanelId};
 
 use super::{
 	Ctx, Editing, Modal,
