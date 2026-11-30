@@ -683,7 +683,7 @@ fn Comment(link: IssueLink, said: Said) -> Element {
 						};
 						rsx! {
 							Draft { text, oninput: move |v| draft.set(Some((seen.clone(), v))), onsave: { let save = save.clone(); move |()| save() }, ondrop: move |()| draft.set(None) }
-							div { class: "flex items-center gap-1",
+							div { class: "flex items-center gap-1", onmousedown: keep_focus,
 								Btn { style: Style::Primary, onclick: move |_| save(), "Save" }
 								Btn { style: Style::Ghost, onclick: move |_| draft.set(None), "Cancel" }
 							}
@@ -697,25 +697,46 @@ fn Comment(link: IssueLink, said: Said) -> Element {
 }
 
 //#[codestyle::skip(swappable-args)]
-/// Markdown being written: Ctrl+Enter keeps it, Esc drops it.
+/// Markdown being written: Ctrl+Enter keeps it. One `ondrop` can end is an edit: it takes focus, and Esc or leaving
+/// it drops it.
 #[component]
-fn Draft(text: String, #[props(default)] placeholder: String, oninput: EventHandler<String>, onsave: EventHandler<()>, ondrop: EventHandler<()>) -> Element {
+fn Draft(text: String, #[props(default)] placeholder: String, oninput: EventHandler<String>, onsave: EventHandler<()>, ondrop: Option<EventHandler<()>>) -> Element {
 	rsx! {
 		textarea {
 			class: "min-h-24 w-full rounded-[var(--control-radius)] border border-border bg-transparent p-2 text-mono text-ink outline-none focus:border-ring placeholder:text-ink-faint",
 			placeholder,
 			value: text,
+			onmounted: move |e| async move {
+				if ondrop.is_some() {
+					_ = e.set_focus(true).await; // focus is a nicety: a field gone before it lands needs none
+				}
+			},
 			oninput: move |e: FormEvent| oninput.call(e.value()),
-			onkeydown: move |e: KeyboardEvent| match e.key() {
-				Key::Enter if e.modifiers().ctrl() || e.modifiers().meta() => {
+			onblur: move |_| if let Some(drop) = ondrop { drop.call(()) },
+			onkeydown: move |e: KeyboardEvent| match (e.key(), ondrop) {
+				(Key::Enter, _) if e.modifiers().ctrl() || e.modifiers().meta() => {
 					e.prevent_default();
 					onsave.call(());
 				}
-				Key::Escape => ondrop.call(()),
+				(Key::Escape, Some(drop)) => {
+					mine(&e);
+					drop.call(());
+				}
 				_ => {}
 			},
 		}
 	}
+}
+
+/// Keeps a key off the window's listeners (the tiles'): the field it was aimed at is gone by the time they ask.
+fn mine(e: &KeyboardEvent) {
+	use dioxus::web::WebEventExt as _;
+	e.as_web_event().stop_propagation();
+}
+
+/// Holds focus where it is on a press, so a button beside an edit is clicked before the edit's blur drops it.
+fn keep_focus(e: MouseEvent) {
+	e.prevent_default();
 }
 
 #[component]
@@ -743,7 +764,7 @@ fn Composer(card: Card) -> Element {
 	};
 	rsx! {
 		div { class: "flex flex-col gap-1.5",
-			Draft { text: text(), placeholder: "Add a comment", oninput: move |v| text.set(v), onsave: { let send = send.clone(); move |()| send() }, ondrop: |()| {} }
+			Draft { text: text(), placeholder: "Add a comment", oninput: move |v| text.set(v), onsave: { let send = send.clone(); move |()| send() } }
 			div { class: "flex items-center justify-end gap-1.5",
 				span { class: "flex-1 text-caption text-ink-faint", "Markdown · Ctrl+Enter posts" }
 				if !blank { Closing { card: card.clone(), said: Some(text) } }
@@ -820,7 +841,9 @@ fn Title(link: IssueLink, current: String) -> Element {
 			input {
 				class: "rounded-[var(--control-radius)] border border-ring bg-transparent px-1 text-h2 text-ink outline-none",
 				value: text,
-				autofocus: true,
+				onmounted: move |e| async move {
+					_ = e.set_focus(true).await; // focus is a nicety: a field gone before it lands needs none
+				},
 				oninput: { let seen = seen.clone(); move |e: FormEvent| draft.set(Some((seen.clone(), e.value()))) },
 				onblur: move |_| draft.set(None),
 				onkeydown: move |e: KeyboardEvent| match e.key() {
@@ -830,7 +853,10 @@ fn Title(link: IssueLink, current: String) -> Element {
 							ctx.edit(link.clone(), vec![FieldEdit { field: EditedField::Title, seen, new }]);
 						}
 					}
-					Key::Escape => draft.set(None),
+					Key::Escape => {
+						mine(&e);
+						draft.set(None);
+					}
 					_ => {}
 				},
 			}
@@ -898,7 +924,7 @@ fn Editable(link: IssueLink, author: Option<String>, current: String, children: 
 					None => rsx! { div { class: "cursor-text", title: "Double-click to edit", ondoubleclick: start, {children} } },
 					Some((seen, text)) => rsx! {
 						Draft { text, oninput: move |v| draft.set(Some((seen.clone(), v))), onsave: { let mut save = save.clone(); move |()| save() }, ondrop: move |()| draft.set(None) }
-						div { class: "flex items-center gap-1",
+						div { class: "flex items-center gap-1", onmousedown: keep_focus,
 							Btn { style: Style::Primary, onclick: { let mut save = save.clone(); move |_| save() }, "Save" }
 							Btn { style: Style::Ghost, onclick: move |_| draft.set(None), "Cancel" }
 							span { class: "px-1 text-caption text-ink-faint", "Ctrl+Enter keeps · Esc drops" }
