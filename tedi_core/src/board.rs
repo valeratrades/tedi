@@ -489,8 +489,8 @@ pub enum GroupBy {
 	Nothing,
 }
 /// `importance`, or `-importance` reversed. Each key's own order: importance high→low, hours low→high,
-/// a workflow's states in its order, numbers low→high, the latest updated and the newest first; a card lacking the key last
-/// either way. Only what a card can be ranked by is a key: a name or a kind groups, it doesn't order.
+/// a workflow's states in its order, numbers low→high, the latest updated and the newest first; a card lacking the key first
+/// either way, so a missing input is confronted. Only what a card can be ranked by is a key: a name or a kind groups, it doesn't order.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Sort {
@@ -506,7 +506,7 @@ impl Sort {
 			keyed.sort_by(|(a, _), (b, _)| match (a, b) {
 				(Some(a), Some(b)) if reversed => b.cmp(a),
 				(Some(a), Some(b)) => a.cmp(b),
-				_ => a.is_none().cmp(&b.is_none()),
+				_ => b.is_none().cmp(&a.is_none()),
 			});
 			for (slot, (_, i)) in hits.iter_mut().zip(keyed) {
 				*slot = i;
@@ -1912,7 +1912,7 @@ mod tests {
 	}
 
 	#[test]
-	fn sorts_unset_last_either_way() {
+	fn sorts_unset_first_either_way() {
 		let mut cards = cards();
 		for (card, created) in cards.iter_mut().zip(["2026-01-03", "2026-01-01", "2026-01-04", "2026-01-02"]) {
 			card.created = Some(format!("{created}T00:00:00Z").parse().unwrap());
@@ -1947,18 +1947,18 @@ mod tests {
 		insta::assert_snapshot!(out.join("\n"), @"
 		rank: Crash on save · Dark mode · bump deps · Typo in README · Untyped idea
 		-rank: Untyped idea · Typo in README · bump deps · Dark mode · Crash on save
-		importance: Crash on save · Dark mode · Typo in README · bump deps · Untyped idea
-		-importance: Typo in README · Dark mode · Crash on save · bump deps · Untyped idea
-		hours: bump deps · Typo in README · Crash on save · Dark mode · Untyped idea
-		-hours: Crash on save · bump deps · Typo in README · Dark mode · Untyped idea
+		importance: bump deps · Untyped idea · Crash on save · Dark mode · Typo in README
+		-importance: bump deps · Untyped idea · Typo in README · Dark mode · Crash on save
+		hours: Dark mode · Untyped idea · bump deps · Typo in README · Crash on save
+		-hours: Dark mode · Untyped idea · Crash on save · bump deps · Typo in README
 		state:kanban: Untyped idea · Crash on save · bump deps · Dark mode · Typo in README
 		-number: Untyped idea · Typo in README · bump deps · Dark mode · Crash on save
 		updated: Crash on save · Dark mode · bump deps · Typo in README · Untyped idea
-		created: bump deps · Crash on save · Typo in README · Dark mode · Untyped idea
-		-created: Dark mode · Typo in README · Crash on save · bump deps · Untyped idea
-		state:kanban,-importance: Untyped idea · Crash on save · bump deps · Dark mode · Typo in README
-		hours,rank: bump deps · Typo in README · Crash on save · Dark mode · Untyped idea
-		-hours,-rank: Crash on save · Typo in README · bump deps · Untyped idea · Dark mode
+		created: Untyped idea · bump deps · Crash on save · Typo in README · Dark mode
+		-created: Untyped idea · Dark mode · Typo in README · Crash on save · bump deps
+		state:kanban,-importance: Untyped idea · bump deps · Crash on save · Dark mode · Typo in README
+		hours,rank: Dark mode · Untyped idea · bump deps · Typo in README · Crash on save
+		-hours,-rank: Untyped idea · Dark mode · Crash on save · Typo in README · bump deps
 		state:kanban,hours: Untyped idea · bump deps · Crash on save · Dark mode · Typo in README
 		");
 	}
