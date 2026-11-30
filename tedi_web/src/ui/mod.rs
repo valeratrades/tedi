@@ -557,12 +557,16 @@ impl Ctx {
 		}
 	}
 
-	/// A tab as the design draws it (Figma: Tab): what it holds, and its title.
+	/// A tab as the design draws it (Figma: Tab): what it holds, and its title, which keeps its first word as the tab narrows.
 	pub(super) fn tab_label(&self, glyph: Glyph, title: &str) -> Element {
+		let (head, tail) = title.split_at(title.find(' ').unwrap_or(title.len()));
 		rsx! {
 			span { class: "flex min-w-0 items-center gap-1.5",
 				Icon { glyph, class: "size-3.5 shrink-0 text-ink-soft" }
-				span { class: "truncate text-body", "{title}" }
+				span { class: "line-clamp-1 break-all whitespace-normal text-body",
+					span { class: "whitespace-nowrap", "{head}" }
+					"{tail}"
+				}
 			}
 		}
 	}
