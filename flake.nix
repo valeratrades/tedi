@@ -196,6 +196,7 @@
             type = "app";
             program = pkgs.lib.getExe (e2e "figma" ''exec node_modules/.bin/evinvest-figma-render -c specs/figma.config.ts --file ${figmaFile} "$@"'');
           };
+          apps.publish = github.publish;
           apps.e2e = {
             type = "app";
             program = pkgs.lib.getExe (e2e "e2e" ''exec playwright test -c specs "$@"'');
@@ -211,6 +212,7 @@
                 nix run .#dev                  the team board over your store on localhost, reloading as you edit
                 nix run .#e2e                  the board's specs, in a headless browser over a seeded store
                 nix run .#figma                every page of the board into Figma, at each breakpoint
+                nix run .#publish -- patch     tag the next vX.Y.Z and push it: CI releases the binaries and the image
                 nix build                      build the `${pname}` binary
                 nix run . -- --help            CLI help: open, sprints, manual, clockify, perf-eval, monitors, init
                 cargo t                        tests (integration: tedi_task_operations/tests/)
