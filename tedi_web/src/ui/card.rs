@@ -282,10 +282,17 @@ impl From<Type> for Tone {
 }
 
 #[component]
-pub(super) fn Chip(tone: Tone, children: Element) -> Element {
+pub(super) fn Chip(tone: Tone, #[props(default)] color: Option<Color>, children: Element) -> Element {
 	rsx! {
-		span { class: "inline-flex h-[18px] items-center gap-1 rounded-[var(--chip-radius)] border px-1.5 text-mono-s whitespace-nowrap {tone.classes()}", {children} }
+		span { class: "inline-flex h-[18px] items-center gap-1 rounded-[var(--chip-radius)] border px-1.5 text-mono-s whitespace-nowrap {tone.classes()}", style: paint(color), {children} }
 	}
+}
+
+/// A label's own colour over the tone, its lightness raised to read on the dark plane.
+fn paint(color: Option<Color>) -> String {
+	color.map_or_else(String::new, |c| {
+		format!("border-color: oklch(from #{c} max(l, 0.72) c h); color: oklch(from #{c} max(l, 0.72) c h)")
+	})
 }
 
 fn label_color(ctx: &Ctx, card: &Card, label: &str) -> Option<Color> {
@@ -335,9 +342,11 @@ fn Stepper(card: Card, axis: Axis) -> Element {
 	let bare = held.as_deref().map(|l| l.split_once(':').expect("scheme labels carry a prefix").1.to_string());
 	let tone = match (axis, card.kind) {
 		(Axis::Type, Some(kind)) => Tone::from(kind),
-		(Axis::Importance, _) if held.is_some() => Tone::Warn,
-		(Axis::Hours, _) if held.is_some() => Tone::Info,
 		_ => Tone::Neutral,
+	};
+	let color = match axis {
+		Axis::Type => None,
+		Axis::Importance | Axis::Hours => held.as_deref().and_then(|l| label_color(&ctx, &card, l)),
 	};
 	let ink = if held.is_some() { "" } else { "text-ink-soft" };
 	let text = match axis {
@@ -386,12 +395,13 @@ fn Stepper(card: Card, axis: Axis) -> Element {
 	if !editable {
 		return match (axis, bare) {
 			(Axis::Type, None) => rsx! {},
-			(_, bare) => rsx! { Pick { facet, value: bare.unwrap_or_else(|| "none".to_string()), Chip { tone, span { class: ink, "{text}" } } } },
+			(_, bare) => rsx! { Pick { facet, value: bare.unwrap_or_else(|| "none".to_string()), Chip { tone, color, span { class: ink, "{text}" } } } },
 		};
 	}
-	let tone = if held.is_none() && axis != Axis::Type { Tone::Neutral } else { tone };
 	rsx! {
-		span { class: "inline-flex h-[18px] items-center gap-0.5 rounded-[var(--chip-radius)] border pr-0.5 pl-1.5 text-mono-s whitespace-nowrap {tone.classes()}",
+		span {
+			class: "inline-flex h-[18px] items-center gap-0.5 rounded-[var(--chip-radius)] border pr-0.5 pl-1.5 text-mono-s whitespace-nowrap {tone.classes()}",
+			style: paint(color),
 			Popover { open: open(), on_open_change: move |v| open.set(v),
 				PopoverTrigger { class: "cursor-pointer {ink}", aria_label: format!("set {facet}"), "{text}" }
 				PopoverContent { align: "start", class: "flex max-h-80 w-max flex-col overflow-y-auto p-1 text-body font-normal text-ink",
