@@ -118,6 +118,7 @@ fn attempts() -> Vec<(&'static str, &'static str, Option<Value>)> {
 		("POST", "/api/library/edit", Some(json!({ "edit": { "Open": "ws 1" } }))),
 		("POST", "/api/library/left", Some(json!({ "edits": [{ "Open": "ws 1" }] }))),
 		("GET", "/api/catalog", None),
+		("GET", "/api/joined", None),
 		("POST", "/api/share", Some(json!({ "item": item, "bands": [] }))),
 		("POST", "/api/shared", Some(json!({ "link": "/l/view/alice/hers@1" }))),
 		("POST", "/api/propose", Some(json!({ "item": item, "onto": { "New": "x" }, "message": "" }))),
