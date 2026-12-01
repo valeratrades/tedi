@@ -4,6 +4,7 @@
 use std::{
 	io::{Read as _, Write as _},
 	net::TcpStream,
+	path::PathBuf,
 	process::{Child, Command, Stdio},
 	time::{Duration, Instant},
 };
@@ -39,7 +40,7 @@ pub(crate) fn deliver(port: u16, repo: &str) -> u16 {
 }
 
 /// Each viewer's GitHub connection, as the gate's accounts hold them: `{ viewer: { login, token } }`.
-pub(crate) fn connections_file(ctx: &TestContext) -> std::path::PathBuf {
+pub(crate) fn connections_file(ctx: &TestContext) -> PathBuf {
 	ctx.xdg.inner.root.join("connections.json")
 }
 
