@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use ev_lib::uikit_dioxus::{Popover, PopoverContent, PopoverTrigger};
 use tedi_core::{
-	board::{Order, Query, Scope, Slice, Sort, SortKey, Terms},
+	board::{Order, Person, Query, Scope, Slice, Sort, SortKey, Terms},
 	chain::Point,
 };
 use tilers::dioxus::{Band, PanelId};
@@ -321,8 +321,8 @@ fn SortLabels(order: Order) -> Element {
 	let offered: Vec<SortKey> = [SortKey::Rank, SortKey::Created, SortKey::Updated, SortKey::Importance, SortKey::Hours]
 		.into_iter()
 		.chain(ctx.workflows().into_keys().map(SortKey::State))
-		.chain([SortKey::Number])
-		.filter(|by| !order.iter().any(|s| s.by == *by))
+		.chain([SortKey::Number, SortKey::Assignee(vec![Person::Me])])
+		.filter(|by| !order.iter().any(|s| s.by == *by || matches!((&s.by, by), (SortKey::Assignee(_), SortKey::Assignee(_)))))
 		.collect();
 	let mut dragged = use_signal(|| None::<usize>);
 	let mut over = use_signal(|| None::<usize>);
@@ -396,6 +396,9 @@ fn SortLabels(order: Order) -> Element {
 								},
 								"{by} {arrow}"
 							}
+							if let SortKey::Assignee(listed) = &sort.by {
+								People { at: i, listed: listed.clone() }
+							}
 							if last > 0 {
 								button {
 									r#type: "button",
@@ -444,8 +447,42 @@ fn first(sort: &Sort) -> (&'static str, &'static str) {
 		SortKey::Updated => (true, "latest first", "longest untouched first"),
 		SortKey::Hours | SortKey::Number => (false, "lowest first", "highest first"),
 		SortKey::State(_) => (false, "in the workflow's order", "against the workflow's order"),
+		SortKey::Assignee(_) => (false, "those listed first, then by name", "by name backwards, then those listed last first"),
 	};
 	(if falls == sort.reversed { "↑" } else { "↓" }, if sort.reversed { reversed } else { own })
+}
+
+/// The people an `assignee` key at `at` lists first: a click on one listed drops it, on another lists it next.
+#[component]
+fn People(at: usize, listed: Vec<Person>) -> Element {
+	let ctx = use_context::<Ctx>();
+	let board = ctx.board.read();
+	let known: std::collections::BTreeSet<Person> = board
+		.assignable
+		.values()
+		.flatten()
+		.chain(board.cards.iter().flat_map(|c| &c.assignees))
+		.map(|a| Person::Login(a.clone()))
+		.chain([Person::Me])
+		.collect();
+	let rest: Vec<Person> = known.into_iter().filter(|p| !listed.contains(p)).collect();
+	let set = move |listed: Vec<Person>| reorder(ctx, move |keys| keys[at].by = SortKey::Assignee(listed));
+	rsx! {
+		Menu { glyph: Glyph::Users, title: "Who comes first",
+			for (n , p) in listed.clone().into_iter().enumerate() {
+				MenuItem { key: "{p}", selected: true, label: p.to_string(), meta: format!("{}", n + 1), onclick: {
+					let listed = listed.clone();
+					move |_| set(listed.iter().filter(|l| **l != p).cloned().collect())
+				} }
+			}
+			for p in rest {
+				MenuItem { key: "{p}", selected: false, label: p.to_string(), onclick: {
+					let listed = listed.clone();
+					move |_| set(listed.iter().cloned().chain([p.clone()]).collect())
+				} }
+			}
+		}
+	}
 }
 
 /// `⟳`: every watched repo pulled from GitHub now; lit until the board reloads.

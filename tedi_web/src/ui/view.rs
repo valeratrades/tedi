@@ -227,7 +227,7 @@ pub(super) fn outcome(ctx: &Ctx, by: &Boxing) -> Option<Result<Groups, String>> 
 	};
 	let run = || -> Result<Groups, String> {
 		let mut hits = lens.search.run(&within, cards, ctx.me().as_deref()).map_err(|e| e.to_string())?;
-		lens.sort.apply(cards, &mut hits, &workflows).map_err(|e| e.to_string())?;
+		lens.sort.apply(cards, &mut hits, &workflows, ctx.me().as_deref()).map_err(|e| e.to_string())?;
 		group(cards, &hits, by, &workflows, &within).map_err(|e| e.to_string())
 	};
 	Some(run())
@@ -525,7 +525,7 @@ fn Column(group: String) -> Element {
 			let mut with: Vec<usize> = members.iter().filter(|p| p.lifted != Some(Lift::Blocks)).map(|p| p.card).collect(); // what it lifts, it does again
 			with.push(at);
 			let workflows = ctx.workflows();
-			order.apply(cards, &mut with, &workflows).expect("the lens's order ran on these cards");
+			order.apply(cards, &mut with, &workflows, ctx.me().as_deref()).expect("the lens's order ran on these cards");
 			let groups = tedi_core::board::group(cards, &with, &GroupBy::Nothing, &workflows, &Within::default()).expect("no workflow to be unknown");
 			let mut below = groups[0].1.iter().skip_while(|p| p.card != at).skip(1);
 			below.find_map(|next| members.iter().position(|p| p.card == next.card)).unwrap_or(members.len()) // none below it: last

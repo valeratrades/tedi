@@ -489,8 +489,8 @@ pub enum GroupBy {
 	Nothing,
 }
 /// `importance`, or `-importance` reversed. Each key's own order: importance high→low, hours low→high,
-/// a workflow's states in its order, numbers low→high, the latest updated and the newest first; a card lacking the key first
-/// either way, so a missing input is confronted. Only what a card can be ranked by is a key: a name or a kind groups, it doesn't order.
+/// a workflow's states in its order, numbers low→high, the latest updated and the newest first, assignees as listed then by name;
+/// a card lacking the key first either way, so a missing input is confronted.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Sort {
@@ -499,7 +499,7 @@ pub struct Sort {
 }
 impl Sort {
 	/// A stable sort of `hits` by this key alone; `place` is each card's place in the query's order.
-	fn apply(&self, cards: &[Card], hits: &mut [usize], workflows: &Trees, place: &[usize]) -> Result<(), WorkflowError> {
+	fn apply(&self, cards: &[Card], hits: &mut [usize], workflows: &Trees, place: &[usize], me: Option<&str>) -> Result<(), WorkflowError> {
 		use std::cmp::Reverse;
 		fn by<K: Ord>(hits: &mut [usize], reversed: bool, key: impl Fn(usize) -> Option<K>) {
 			let mut keyed: Vec<(Option<K>, usize)> = hits.iter().map(|&i| (key(i), i)).collect();
@@ -525,6 +525,13 @@ impl Sort {
 			SortKey::Hours => by(hits, r, |i| cards[i].hours),
 			SortKey::Updated => by(hits, r, |i| cards[i].updated.map(Reverse)),
 			SortKey::Created => by(hits, r, |i| cards[i].created.map(Reverse)),
+			SortKey::Assignee(first) => {
+				let at = |a: &String| first.iter().position(|p| p.is(a, me)).ok_or_else(|| (a.to_lowercase(), a.clone())); // Ok: listed, before the rest by name
+				by(hits, r, |i| {
+					let keys = cards[i].assignees.iter().map(at);
+					if r { keys.max() } else { keys.min() } // whoever of them comes first in the order shown
+				})
+			}
 		}
 		Ok(())
 	}
@@ -540,13 +547,14 @@ impl Order {
 	}
 
 	/// Reorders `hits` (as `Query::run` ordered them); ties keep that order.
-	pub fn apply(&self, cards: &[Card], hits: &mut [usize], workflows: &Trees) -> Result<(), WorkflowError> {
+	/// `me`: who `@me` is.
+	pub fn apply(&self, cards: &[Card], hits: &mut [usize], workflows: &Trees, me: Option<&str>) -> Result<(), WorkflowError> {
 		let mut place = vec![usize::MAX; cards.len()];
 		for (at, &i) in hits.iter().enumerate() {
 			place[i] = at;
 		}
 		for sort in self.0.iter().rev() {
-			sort.apply(cards, hits, workflows, &place)?;
+			sort.apply(cards, hits, workflows, &place, me)?;
 		}
 		Ok(())
 	}
@@ -595,6 +603,39 @@ pub enum SortKey {
 	Hours,
 	Updated,
 	Created,
+	/// `assignee` (`@me` listed), `assignee:@me>ann`: those listed first, in that order, then the rest by name.
+	Assignee(Vec<Person>),
+}
+
+/// `@me`, whoever runs it, or a login.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Person {
+	Me,
+	Login(String),
+}
+impl Person {
+	fn is(&self, login: &str, me: Option<&str>) -> bool {
+		match self {
+			Person::Me => me == Some(login),
+			Person::Login(l) => l == login,
+		}
+	}
+}
+impl std::fmt::Display for Person {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Person::Me => f.write_str("@me"),
+			Person::Login(l) => f.write_str(l),
+		}
+	}
+}
+impl From<&str> for Person {
+	fn from(s: &str) -> Self {
+		match s {
+			"@me" => Person::Me,
+			login => Person::Login(login.trim_start_matches('@').to_string()),
+		}
+	}
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1014,7 +1055,8 @@ impl Clause {
 enum Filter {
 	/// `owner/repo`, `owner/*`, or a bare repo name.
 	Repo(String),
-	Assignee(Assignee),
+	/// None: unassigned.
+	Assignee(Option<Person>),
 	/// A bucket of a workflow, holding its sub-buckets.
 	State {
 		workflow: String,
@@ -1034,11 +1076,7 @@ impl Filter {
 		let none = v == "none";
 		Ok(match facet {
 			Facet::Repo => Filter::Repo(v.to_string()),
-			Facet::Assignee => Filter::Assignee(match v {
-				"@me" => Assignee::Me,
-				"none" => Assignee::Nobody,
-				login => Assignee::Login(login.trim_start_matches('@').to_string()),
-			}),
+			Facet::Assignee => Filter::Assignee((!none).then(|| v.into())),
 			Facet::State => match v.split_once('/') {
 				Some((workflow, under)) if !workflow.is_empty() && !under.split('/').any(str::is_empty) => Filter::State {
 					workflow: workflow.into(),
@@ -1066,7 +1104,7 @@ impl Filter {
 	fn holds(&self, card: &Card, me: Option<&str>, open: &HashSet<&IssueLink>) -> bool {
 		match self {
 			Filter::Repo(pattern) => names(pattern, card.link.project()),
-			Filter::Assignee(Assignee::Me) => me.is_some_and(|me| card.assignees.iter().any(|a| a == me)),
+			Filter::Assignee(Some(Person::Me)) => me.is_some_and(|me| card.assignees.iter().any(|a| a == me)),
 			Filter::Importance(Some((cmp, n))) => card.importance.is_some_and(|i| cmp.holds(i, *n)),
 			Filter::Hours(Some((cmp, n))) => card.hours.is_some_and(|h| cmp.holds(h, *n)),
 			Filter::State { workflow, under } => card.states.get(workflow).is_some_and(|s| s.is_under(under)),
@@ -1075,12 +1113,6 @@ impl Filter {
 	}
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Assignee {
-	Me,
-	Nobody,
-	Login(String),
-}
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, strum::Display, strum::EnumString)]
 #[strum(serialize_all = "snake_case")]
 enum Is {
@@ -1201,9 +1233,9 @@ impl std::fmt::Display for Clause {
 impl std::fmt::Display for Filter {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Filter::Repo(s) | Filter::Label(s) | Filter::Assignee(Assignee::Login(s)) => f.write_str(s),
-			Filter::Assignee(Assignee::Me) => f.write_str("@me"),
-			Filter::Assignee(Assignee::Nobody) | Filter::Type(None) | Filter::Importance(None) | Filter::Hours(None) => f.write_str("none"),
+			Filter::Repo(s) | Filter::Label(s) => f.write_str(s),
+			Filter::Assignee(Some(p)) => p.fmt(f),
+			Filter::Assignee(None) | Filter::Type(None) | Filter::Importance(None) | Filter::Hours(None) => f.write_str("none"),
 			Filter::State { workflow, under } => write!(f, "{workflow}/{}", under.join("/")),
 			Filter::Type(Some(k)) => f.write_str(&k.to_string()["t:".len()..]),
 			Filter::Importance(Some((cmp, n))) => write!(f, "{cmp}{n}"),
@@ -1217,8 +1249,8 @@ impl std::fmt::Display for Filter {
 fn takes(card: &Card, facet: Facet, open: &HashSet<&IssueLink>) -> Vec<Filter> {
 	match facet {
 		Facet::Repo => vec![Filter::Repo(card.link.project().to_string())],
-		Facet::Assignee if card.assignees.is_empty() => vec![Filter::Assignee(Assignee::Nobody)],
-		Facet::Assignee => card.assignees.iter().map(|a| Filter::Assignee(Assignee::Login(a.clone()))).collect(),
+		Facet::Assignee if card.assignees.is_empty() => vec![Filter::Assignee(None)],
+		Facet::Assignee => card.assignees.iter().map(|a| Filter::Assignee(Some(Person::Login(a.clone())))).collect(),
 		Facet::State => card
 			.states
 			.iter()
@@ -1351,14 +1383,46 @@ keyed!(Shown {
 	Sprint = "sprint",
 	Updated = "updated",
 });
-keyed!(SortKey {
-	Rank = "rank",
-	Number = "number",
-	Importance = "importance",
-	Hours = "hours",
-	Updated = "updated",
-	Created = "created",
-});
+impl std::fmt::Display for SortKey {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			SortKey::Rank => f.write_str("rank"),
+			SortKey::Number => f.write_str("number"),
+			SortKey::State(workflow) => write!(f, "state:{workflow}"),
+			SortKey::Importance => f.write_str("importance"),
+			SortKey::Hours => f.write_str("hours"),
+			SortKey::Updated => f.write_str("updated"),
+			SortKey::Created => f.write_str("created"),
+			SortKey::Assignee(first) if *first == [Person::Me] => f.write_str("assignee"),
+			SortKey::Assignee(first) => write!(f, "assignee:{}", first.iter().map(ToString::to_string).collect::<Vec<_>>().join(">")),
+		}
+	}
+}
+impl FromStr for SortKey {
+	type Err = strum::ParseError;
+
+	fn from_str(s: &str) -> Result<Self, strum::ParseError> {
+		match s.strip_prefix("assignee") {
+			Some("") => Ok(SortKey::Assignee(vec![Person::Me])),
+			Some(listed) => match listed.strip_prefix(':') {
+				Some("") => Ok(SortKey::Assignee(Vec::new())),
+				Some(listed) if !listed.split('>').any(|p| p.is_empty() || p == "none") => Ok(SortKey::Assignee(listed.split('>').map(Person::from).collect())),
+				_ => Err(strum::ParseError::VariantNotFound),
+			},
+			None => {
+				let plain = [
+					("rank", SortKey::Rank),
+					("number", SortKey::Number),
+					("importance", SortKey::Importance),
+					("hours", SortKey::Hours),
+					("updated", SortKey::Updated),
+					("created", SortKey::Created),
+				];
+				parse_keyed(s, &plain, SortKey::State)
+			}
+		}
+	}
+}
 impl std::fmt::Display for Sort {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		write!(f, "{}{}", if self.reversed { "-" } else { "" }, self.by)
@@ -1881,7 +1945,7 @@ mod tests {
 		.map(|(q, slice)| {
 			let within = slice.map_or_else(Within::default, |s| s.parse::<Slice>().unwrap().within(&board, &orgs).unwrap());
 			let mut hits = q.parse::<Query>().unwrap().run(&within, &board.cards, None).unwrap();
-			Order::try_from("number".to_string()).unwrap().apply(&board.cards, &mut hits, &kanban()).unwrap();
+			Order::try_from("number".to_string()).unwrap().apply(&board.cards, &mut hits, &kanban(), None).unwrap();
 			let groups = group(&board.cards, &hits, &by, &kanban(), &within).unwrap();
 			let shown = groups.iter().filter(|(_, m)| !m.is_empty()).map(|(key, members)| {
 				let members = members.iter().map(|p| {
@@ -1934,13 +1998,18 @@ mod tests {
 			"hours,rank",
 			"-hours,-rank",
 			"state:kanban,hours",
+			"assignee",
+			"-assignee",
+			"assignee:ann",
+			"assignee:@me>ann",
+			"assignee:",
 		]
 		.into_iter()
 		.map(|s| {
 			let order = Order::try_from(s.to_string()).expect("an order as views store it");
 			assert_eq!(order.to_string(), s);
 			let mut sorted = hits.clone();
-			order.apply(&cards, &mut sorted, &kanban()).unwrap();
+			order.apply(&cards, &mut sorted, &kanban(), Some("bob")).unwrap();
 			format!("{s}: {}", titles(&cards, &sorted))
 		})
 		.collect();
@@ -1960,6 +2029,11 @@ mod tests {
 		hours,rank: Dark mode · Untyped idea · bump deps · Typo in README · Crash on save
 		-hours,-rank: Untyped idea · Dark mode · Crash on save · Typo in README · bump deps
 		state:kanban,hours: Untyped idea · bump deps · Crash on save · Dark mode · Typo in README
+		assignee: bump deps · Untyped idea · Dark mode · Typo in README · Crash on save
+		-assignee: bump deps · Untyped idea · Crash on save · Typo in README · Dark mode
+		assignee:ann: bump deps · Untyped idea · Crash on save · Typo in README · Dark mode
+		assignee:@me>ann: bump deps · Untyped idea · Dark mode · Typo in README · Crash on save
+		assignee:: bump deps · Untyped idea · Crash on save · Typo in README · Dark mode
 		");
 	}
 }

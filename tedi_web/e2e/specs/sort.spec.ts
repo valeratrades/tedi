@@ -18,8 +18,8 @@ const triage = async (page: Page) => {
 
 test("an order holds every key there is", async ({ page }) => {
   await triage(page);
-  await add(page, "created", "hours", "updated", "state:kanban", "state:pull_requests", "number", "rank");
-  await expect(labels(page)).toHaveText(["importance ↓", "created ↓", "hours ↑", "updated ↓", "state:kanban ↑", "state:pull_requests ↑", "number ↑", "rank ↓"]);
+  await add(page, "created", "hours", "updated", "state:kanban", "state:pull_requests", "number", "assignee", "rank");
+  await expect(labels(page)).toHaveText(["importance ↓", "created ↓", "hours ↑", "updated ↓", "state:kanban ↑", "state:pull_requests ↑", "number ↑", "assignee ↑", "rank ↓"]);
   await expect(strip(page).getByRole("button", { name: "Add a sort key" })).toHaveCount(0);
 });
 
@@ -74,6 +74,30 @@ for (const [path, why] of [
       await expect(card(blocked).locator("> div")).not.toHaveCSS("border-top-color", red);
     }
   });
+
+test("assignees come @me first, then those picked in the order picked, then the rest by name", async ({ page }) => {
+  await triage(page);
+  await add(page, "assignee");
+  await labels(page).nth(0).dragTo(labels(page).nth(1));
+  await expect(labels(page)).toHaveText(["assignee ↑", "importance ↓"]);
+  const card = page.locator('a[href*="issue="]');
+  const shown = () => card.evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+  const byName = await shown();
+  const pick = async (who: string) => {
+    await strip(page).getByRole("button", { name: "Who comes first" }).click();
+    await page.getByRole("button", { name: new RegExp(`^${who}`) }).click();
+  };
+
+  await pick("valeratrades");
+  await expect(labels(page)).toHaveText(["assignee:@me>valeratrades ↑", "importance ↓"]);
+  await expect.poll(shown).not.toEqual(byName); // the viewer is assigned nothing: valeratrades' cards lead the assigned
+  await pick("@me");
+  await expect(labels(page)).toHaveText(["assignee:valeratrades ↑", "importance ↓"]);
+
+  await page.waitForTimeout(1500); // the order is saved as it settles
+  await page.reload();
+  await expect(labels(page)).toHaveText(["assignee:valeratrades ↑", "importance ↓"]);
+});
 
 test("a label is dropped, but never the last; what is added goes ahead of a closing rank", async ({ page }) => {
   await triage(page);
