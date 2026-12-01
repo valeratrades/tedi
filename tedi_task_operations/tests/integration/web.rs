@@ -4,6 +4,7 @@
 use std::{
 	io::{Read as _, Write as _},
 	net::TcpStream,
+	path::PathBuf,
 	process::{Child, Command, Stdio},
 	time::{Duration, Instant},
 };
@@ -38,6 +39,20 @@ pub(crate) fn deliver(port: u16, repo: &str) -> u16 {
 	response.split(' ').nth(1).expect("an HTTP status line").parse().unwrap()
 }
 
+/// Each viewer's GitHub connection, as the gate's accounts hold them: `{ viewer: { login, token } }`.
+pub(crate) fn connections_file(ctx: &TestContext) -> PathBuf {
+	ctx.xdg.inner.root.join("connections.json")
+}
+
+/// `(viewer, login, token)`: who is connected now, and as whom; anyone else is not.
+pub(crate) fn connect(ctx: &TestContext, connected: &[(&str, &str, &str)]) {
+	let held: serde_json::Map<String, serde_json::Value> = connected
+		.iter()
+		.map(|(viewer, login, token)| (viewer.to_string(), serde_json::json!({ "login": login, "token": token })))
+		.collect();
+	std::fs::write(connections_file(ctx), serde_json::Value::from(held).to_string()).unwrap();
+}
+
 pub(crate) struct Server(Child);
 impl Drop for Server {
 	fn drop(&mut self) {
@@ -58,6 +73,7 @@ pub(crate) fn serve(ctx: &TestContext, config: &str, args: &[&str]) -> (Server, 
 		cmd.env(key, value);
 	}
 	cmd.env(concat!("tedi", "_MOCK_STATE"), &ctx.mock_state_path);
+	cmd.env(concat!("tedi", "_MOCK_CONNECTIONS"), connections_file(ctx));
 	cmd.env(crate::common::ENV_MOCK_CALL_LOG, ctx.call_log_path());
 	let mut server = Server(cmd.stdout(Stdio::null()).stderr(Stdio::inherit()).spawn().unwrap());
 	let up = Instant::now();

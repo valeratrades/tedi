@@ -1,75 +1,47 @@
-//! Accounts: the keys and scopes a viewer brings, what they reach with them, and whom they act as.
+//! Accounts: each viewer's GitHub is the connection their gate's account holds ([`super::connections`]). What its
+//! token reaches through the App's installations is theirs to see, and they act as it there.
 
 use std::{
 	collections::{BTreeMap, BTreeSet},
 	path::PathBuf,
 };
 
-use color_eyre::eyre::{Result, WrapErr as _, bail};
+use color_eyre::eyre::{Result, WrapErr as _, bail, eyre};
 use dioxus::server::http::HeaderMap;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tedi_task_operations::{
-	github::{self, GithubError, RepoHead, client::Actor},
+	github::{self, RepoHead, client::Actor},
 	reach::Reach,
 };
 use tokio::sync::Mutex;
 
-use super::{Viewer, settings, viewer};
-use crate::api::{self, AccountEdit, Key, Outcome, Stored};
+use super::{
+	Viewer,
+	connections::{Connected, Connections},
+	settings, viewer,
+};
+use crate::api::{self, Outcome, Stored};
 
 pub async fn account(headers: &HeaderMap) -> Result<api::Account> {
-	Ok(read(&gated(headers)?)?.shown())
-}
-
-pub async fn edit_account(headers: &HeaderMap, edit: AccountEdit) -> Result<api::Account> {
 	let key = gated(headers)?;
-	let verified = match &edit {
-		AccountEdit::Key { owner, token } => Some(verify(owner, token).await?),
-		_ => None,
-	};
-	let _held = ACCOUNTS.lock().await;
-	let mut account = read(&key)?;
-	match edit {
-		AccountEdit::Key { owner, token } => {
-			let owner = owner.trim().to_lowercase();
-			let login = verified.expect("verified above");
-			if let Some(held) = account.login.as_ref().filter(|held| **held != login)
-				&& account.keys.keys().any(|o| *o != owner)
-			{
-				bail!("that key is {login}'s, and this account's are {held}'s");
-			}
-			account.login = Some(login);
-			account.keys.insert(owner, token.trim().to_string());
-		}
-		AccountEdit::DropKey(owner) => {
-			if account.keys.remove(&owner).is_none() {
-				bail!("no key on {owner} is held");
-			}
-			if account.keys.is_empty() {
-				account.login = None;
-			}
-			for (_, scoped) in account.scopes.iter_mut().filter(|(scope, _)| owner_of(scope) == owner) {
-				scoped.listed.clear(); // reached by that key alone
-			}
-		}
-		AccountEdit::Scope(scope) => {
-			let scope = scope.trim().trim_matches('/').to_lowercase();
-			let parts: Vec<&str> = scope.split('/').collect();
-			let plain = |s: &&str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
-			if parts.len() > 2 || !parts.iter().all(plain) || parts[0].len() > 39 || parts.get(1).is_some_and(|r| r.len() > 100) {
-				bail!("a scope is `owner` or `owner/repo`, not {scope:?}");
-			}
-			account.scopes.entry(scope).or_default();
-		}
-		AccountEdit::DropScope(scope) =>
-			if account.scopes.remove(&scope).is_none() {
-				bail!("{scope} is no scope of yours");
-			},
-	}
-	write(&key, &account)?;
-	super::announce(super::Pull::Account(key));
-	Ok(account.shown())
+	let connections = connections()?;
+	let connected = connections.of(&key, false).await?;
+	let account = read(&key)?.unwrap_or_default(); // not pulled yet: it reaches nothing of its own
+	Ok(api::Account {
+		login: connected.as_ref().ok().map(|c| c.login.clone()),
+		unusable: connected.err().map(|why| why.to_string()),
+		manage: connections.page().map(str::to_owned),
+		scopes: account
+			.scopes
+			.iter()
+			.map(|(scope, s)| Stored {
+				scope: scope.clone(),
+				repos: s.listed.len(),
+				outcome: s.outcome.clone(),
+			})
+			.collect(),
+	})
 }
 
 /// A request's viewer.
@@ -79,18 +51,26 @@ pub(super) struct Caller {
 	actor: Option<Actor>,
 }
 impl Caller {
-	pub(super) fn of(headers: &HeaderMap) -> Result<Self> {
+	pub(super) async fn of(headers: &HeaderMap) -> Result<Self> {
 		let key = viewer(headers)?;
-		match settings().viewer {
-			Viewer::Operator => Ok(Self { reach: Reach::All, actor: None }),
-			Viewer::Header(_) => {
-				let account = read(&key)?;
-				Ok(Self {
-					reach: account.reach(),
-					actor: Some(account.actor()?),
-				})
+		let connections = match &settings().viewer {
+			Viewer::Operator => return Ok(Self { reach: Reach::All, actor: None }),
+			Viewer::Header { connections, .. } => connections,
+		};
+		let connected = match connections.of(&key, false).await? {
+			Ok(connected) => connected,
+			Err(_) => {
+				return Ok(Self {
+					reach: watched(), // what an earlier connection listed is no longer theirs
+					actor: Some(Actor::try_new(None, &BTreeMap::new())?),
+				});
 			}
-		}
+		};
+		let account = seen(&key).await?;
+		Ok(Self {
+			reach: account.reach(),
+			actor: Some(account.actor(&connected)?),
+		})
 	}
 
 	/// `f`, done as them.
@@ -102,13 +82,12 @@ impl Caller {
 	}
 }
 
-/// A viewer's, as kept: readable by this process' user alone.
+/// What tedi keeps of a viewer: what their connection reached when last pulled. Never a token.
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Account {
-	login: Option<String>,
-	/// By lowercased owner.
-	keys: BTreeMap<String, String>,
-	/// By `owner` or `owner/repo`, lowercased.
+	/// Whom their connection signed as when last pulled.
+	pub(super) login: Option<String>,
+	/// By owner the connection's token reached through the App's installations, lowercased.
 	scopes: BTreeMap<String, Scoped>,
 }
 impl Account {
@@ -117,64 +96,69 @@ impl Account {
 		Reach::Of(settings().watch.iter().map(|w| w.to_lowercase()).chain(listed).collect())
 	}
 
-	fn actor(&self) -> Result<Actor> {
-		Ok(Actor::try_new(self.login.clone(), &self.keys)?)
-	}
-
-	/// The scopes naming `repo`.
-	fn naming(&self, repo: &str) -> Vec<String> {
-		self.scopes.keys().filter(|s| names(s, repo)).cloned().collect()
-	}
-
-	fn shown(&self) -> api::Account {
-		let outcome_on = |owner: &str| {
-			let outcomes = self.scopes.iter().filter(|(scope, _)| owner_of(scope) == owner).filter_map(|(_, s)| s.outcome.clone());
-			outcomes.max_by_key(|o| (o.error.is_some(), o.at))
-		};
-		api::Account {
-			login: self.login.clone(),
-			keys: self
-				.keys
-				.keys()
-				.map(|owner| Key {
-					owner: owner.clone(),
-					outcome: outcome_on(owner),
-				})
-				.collect(),
-			scopes: self
-				.scopes
-				.iter()
-				.map(|(scope, s)| Stored {
-					scope: scope.clone(),
-					repos: s.listed.len(),
-					outcome: s.outcome.clone(),
-				})
-				.collect(),
-		}
+	/// As `connected` on every owner it reached, as the instance elsewhere.
+	fn actor(&self, connected: &Connected) -> Result<Actor> {
+		let keys = self.scopes.keys().map(|owner| (owner.clone(), connected.token.clone())).collect();
+		Ok(Actor::try_new(Some(connected.login.clone()), &keys)?)
 	}
 }
 
 #[derive(Default, Deserialize, Serialize)]
 struct Scoped {
-	/// What the account's own key listed of it on its last pull.
+	/// What the connection listed of it on its last pull.
 	listed: BTreeSet<String>,
 	outcome: Option<Outcome>,
 }
 
-/// Every account's scopes, pulled as their viewer; of one, its own naming `only` when that is given.
+/// The owners `key`'s connection reaches, each pulled as them; of those, only the one holding `only` when that is given.
+/// `key`'s account, kept from its first sight connected: what it reaches is pulled then.
+pub(super) async fn seen(key: &str) -> Result<Account> {
+	let _held = ACCOUNTS.lock().await;
+	if let Some(account) = read(key)? {
+		return Ok(account);
+	}
+	write(key, &Account::default())?;
+	super::announce(super::Pull::Account(key.to_string()));
+	Ok(Account::default())
+}
+
 pub(super) async fn pull(key: &str, only: Option<&str>) -> Result<()> {
-	let account = read(key)?;
-	let actor = account.actor()?;
-	let scopes: Vec<String> = match only {
-		Some(repo) => account.naming(repo),
-		None => account.scopes.keys().cloned().collect(),
+	let connections = connections()?;
+	let installations = async |connected: &Result<Connected, _>| match connected {
+		Ok(c) => Ok(Some(github::client::get()?.installations_of(&c.token).await)),
+		Err(_) => Result::<_>::Ok(None),
 	};
-	let watched = Reach::Of(settings().watch.iter().map(|w| w.to_lowercase()).collect());
+	let mut connected = connections.of(key, false).await?;
+	let mut owners = installations(&connected).await?;
+	if let Some(Err(e)) = &owners
+		&& e.is_unauthorized()
+	{
+		connected = connections.of(key, true).await?; // GitHub refused the token held: concierge learns why now
+		owners = installations(&connected).await?;
+	}
+	let scopes: Vec<String> = {
+		let _held = ACCOUNTS.lock().await;
+		let mut account = read(key)?.unwrap_or_default(); // dropped meanwhile: kept anew, as its connection says
+		match &owners {
+			Some(Ok(owners)) => {
+				let owners: BTreeSet<String> = owners.iter().map(|o| o.to_lowercase()).collect();
+				account.scopes.retain(|owner, _| owners.contains(owner));
+				for owner in owners {
+					account.scopes.entry(owner).or_default();
+				}
+			}
+			Some(Err(e)) if e.is_transient() => {}         // GitHub didn't say: what it last listed stands
+			Some(Err(_)) | None => account.scopes.clear(), // reached by that connection alone
+		}
+		account.login = connected.as_ref().ok().map(|c| c.login.clone());
+		write(key, &account)?;
+		account.scopes.keys().filter(|owner| only.is_none_or(|repo| names(owner, repo))).cloned().collect()
+	};
+	let Ok(connected) = connected else { return Ok(()) };
+	let actor = read(key)?.expect("written above").actor(&connected)?;
+	let watched = watched();
 	for scope in scopes {
-		let listed = match account.keys.contains_key(owner_of(&scope)) {
-			true => github::client::acting(actor.clone(), tedi_task_operations::pull::heads(&scope)).await,
-			false => Err(GithubError::new_other(format!("no key on {}", owner_of(&scope)))),
-		};
+		let listed = github::client::acting(actor.clone(), tedi_task_operations::pull::heads(&scope)).await;
 		let pulled = match &listed {
 			Ok(repos) => {
 				let own: Vec<RepoHead> = repos
@@ -184,20 +168,17 @@ pub(super) async fn pull(key: &str, only: Option<&str>) -> Result<()> {
 					.collect();
 				github::client::acting(actor.clone(), tedi_task_operations::pull::pull_listed(&own, &settings().workflows, Timestamp::now())).await
 			}
-			Err(e) => Err(color_eyre::eyre::eyre!("{e}")),
+			Err(e) => Err(eyre!("{e}")),
 		};
 		let _held = ACCOUNTS.lock().await;
-		let mut account = read(key)?;
-		let Some(scoped) = account.scopes.get_mut(&scope) else { continue }; // dropped meanwhile
+		let mut account = read(key)?.expect("never dropped");
+		let Some(scoped) = account.scopes.get_mut(&scope) else { continue }; // its installation went meanwhile
 		match listed {
 			Ok(repos) => scoped.listed = repos.iter().map(|r| r.repo.to_string()).collect(),
 			Err(e) if e.is_transient() => {} // GitHub didn't say: what it last listed stands
 			Err(_) => scoped.listed.clear(),
 		}
-		if !account.keys.contains_key(owner_of(&scope)) {
-			account.scopes.get_mut(&scope).expect("held above").listed.clear(); // dropped meanwhile
-		}
-		account.scopes.get_mut(&scope).expect("held above").outcome = Some(Outcome {
+		scoped.outcome = Some(Outcome {
 			at: Timestamp::now(),
 			error: pulled.err().map(|e| format!("{e:#}")),
 		});
@@ -206,12 +187,23 @@ pub(super) async fn pull(key: &str, only: Option<&str>) -> Result<()> {
 	Ok(())
 }
 
-/// The accounts with a scope naming `repo`.
+/// The accounts reaching an owner `repo` is under.
 pub(super) fn naming(repo: &str) -> Result<Vec<String>> {
 	let mut out = Vec::new();
 	for key in keys()? {
-		if !read(&key)?.naming(repo).is_empty() {
+		if read(&key)?.expect("listed").scopes.keys().any(|owner| names(owner, repo)) {
 			out.push(key);
+		}
+	}
+	Ok(out)
+}
+
+/// Each account's login, by viewer, as their connection last signed.
+pub(super) fn people() -> Result<BTreeMap<String, String>> {
+	let mut out = BTreeMap::new();
+	for key in keys()? {
+		if let Some(login) = read(&key)?.expect("listed").login {
+			out.insert(key, login);
 		}
 	}
 	Ok(out)
@@ -220,7 +212,7 @@ pub(super) fn naming(repo: &str) -> Result<Vec<String>> {
 pub(super) fn keys() -> Result<Vec<String>> {
 	let entries = match std::fs::read_dir(dir()) {
 		Ok(entries) => entries,
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()), // nobody brought anything yet
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()), // nobody connected yet
 		Err(e) => return Err(e.into()),
 	};
 	let mut out = Vec::new();
@@ -238,58 +230,47 @@ pub(super) fn keys() -> Result<Vec<String>> {
 /// Held across each account's read-modify-write.
 static ACCOUNTS: Mutex<()> = Mutex::const_new(());
 
-/// The viewer's, where viewers are told apart.
-fn gated(headers: &HeaderMap) -> Result<String> {
-	match settings().viewer {
-		Viewer::Header(_) => viewer(headers),
+fn watched() -> Reach {
+	Reach::Of(settings().watch.iter().map(|w| w.to_lowercase()).collect())
+}
+
+fn connections() -> Result<&'static Connections> {
+	match &settings().viewer {
+		Viewer::Header { connections, .. } => Ok(connections),
 		Viewer::Operator => bail!("this instance is ungated: it acts as its operator, who reaches all of it"),
 	}
 }
 
-//#[codestyle::skip(swappable-args)]
-/// Whose `token` is, once it lists `owner`.
-async fn verify(owner: &str, token: &str) -> Result<String> {
-	let owner = owner.trim();
-	let keyed = github::client::get()?.keyed(&BTreeMap::from([(owner.to_lowercase(), token.trim().to_string())]));
-	let login = keyed.fetch_authenticated_user().await.wrap_err("GitHub takes no such token")?;
-	keyed.list_owner_repos(owner).await.wrap_err_with(|| format!("{login}'s token doesn't list {owner}"))?;
-	Ok(login)
-}
-
-fn owner_of(scope: &str) -> &str {
-	scope.split_once('/').map_or(scope, |(owner, _)| owner)
+/// The viewer's, where viewers are told apart.
+fn gated(headers: &HeaderMap) -> Result<String> {
+	connections()?;
+	viewer(headers)
 }
 
 //#[codestyle::skip(swappable-args)]
-fn names(scope: &str, repo: &str) -> bool {
-	repo.eq_ignore_ascii_case(scope) || owner_of(repo).eq_ignore_ascii_case(scope)
+fn names(owner: &str, repo: &str) -> bool {
+	repo.split_once('/').map_or(repo, |(o, _)| o).eq_ignore_ascii_case(owner)
 }
 
 fn dir() -> PathBuf {
 	tedi_task_operations::paths::data_dir("web/accounts")
 }
 
-fn read(key: &str) -> Result<Account> {
+/// None: never seen connected.
+pub(super) fn read(key: &str) -> Result<Option<Account>> {
 	let file = dir().join(format!("{key}.json"));
 	match std::fs::read_to_string(&file) {
-		Ok(json) => serde_json::from_str(&json).wrap_err_with(|| format!("{} doesn't read as an account", file.display())),
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Account::default()), // a viewer who never brought anything
+		Ok(json) => Ok(Some(serde_json::from_str(&json).wrap_err_with(|| format!("{} doesn't read as an account", file.display()))?)),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
 		Err(e) => Err(e.into()),
 	}
 }
 
-fn write(key: &str, account: &Account) -> Result<()> {
-	use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
-
+pub(super) fn write(key: &str, account: &Account) -> Result<()> {
 	let file = dir().join(format!("{key}.json"));
+	std::fs::create_dir_all(dir())?;
 	let fresh = file.with_extension("json.new");
-	match std::fs::remove_file(&fresh) {
-		Ok(()) => {} // a crash's: `mode` is only a new file's
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-		Err(e) => return Err(e.into()),
-	}
-	let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&fresh)?;
-	out.write_all(serde_json::to_string_pretty(account)?.as_bytes())?;
+	std::fs::write(&fresh, serde_json::to_string_pretty(account)?)?;
 	std::fs::rename(&fresh, &file)?; // whole or not at all
 	Ok(())
 }

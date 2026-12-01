@@ -186,11 +186,11 @@ tedi_md → tedi_core → tedi_task_primitives → tedi_task_operations → tedi
 - `tedi_utils` — leaf utilities on plain data, no tedi deps. `search`: the one engine every issue search goes through ([below](#search)), and its skim picker.
 - `tedi_web` — the board in a browser (dioxus). The client (wasm, `--features web`, built by `dx`) holds every card and runs `tedi_core::board` over them; the server half (`--features server`, linked into `tedi web`) is server fns over `tedi_task_operations`, a GitHub App webhook, the periodic pull of `watch`, and the client bundle. An edit is a `Modifier::Field` made against what the card showed, a comment's change against the body shown, a milestone set against the one its repo's was shown to be, a drop a move made against the state it showed; changes reach open boards as server-sent ticks. A sprint is a target of the board like any open milestone, read from the store; only its own file plans.
 
-  Each viewer brings an account: GitHub tokens by owner (`$XDG_DATA_HOME/tedi/web/accounts/`, never sent back) and the scopes they want stored, pulled as them after the team's `watch`.
+  Each viewer's GitHub is the connection the gate's account holds (concierge's `ConnectionService`: a GitHub App user token, brokered per request, never kept here). What tedi keeps of them (`$XDG_DATA_HOME/tedi/web/accounts/`) is what that token listed, pulled as them after the team's `watch`, from the first request they make connected.
   ```
-  reach(account) = team watch ∪ the repos its own keys listed on the last pull of its scopes
-  credential(account, owner) = its key for owner, else the instance's
-  mover(account) = its keys' login; none ⇒ moves refused
+  reach(account) = team watch ∪ the repos its connection listed on the last pull, of the accounts the App's installations it sees; no connection ⇒ team watch
+  credential(account, owner) = its connection's token where that reached owner, else the instance's
+  mover(account) = its connection's login; none ⇒ moves refused
   ```
   **Reach** is the privacy boundary: private repos share a store with the team's. Every operation over the board takes what it acts on as `tedi_task_operations::reach` let it in, and the board is read, ranked and cached per reach. The **actor** (client and login) is scoped to the task over the process' own, and decides whose comment an edit is; `current_user` stays the store's identity: stored bytes don't vary by who asked. An ungated instance is its operator's alone, who reaches all. As a [home](#issue) it answers the same calls for a CLI, which passes the gate with a session of its own (`tedi login`).
 

@@ -183,7 +183,7 @@ async fn run() {
 		Commands::Monitors(args) => tedi_eval::watch_monitors::main(args).await,
 		Commands::Open(args) => tedi_task_operations::open_interactions::open_command(args, mode, cli.mock).await,
 		Commands::View(args) => view::view_command(&settings, args, mode).await,
-		Commands::Web(args) => web::web_command(&settings, args, mode).await,
+		Commands::Web(args) => web::web_command(&settings, args, mode, cli.mock.is_some()).await,
 		Commands::Set { link, field, new, seen } => {
 			let link = exit_on_error(tedi_task_operations::reach::Reach::All.issue(link).map_err(color_eyre::Report::from));
 			tedi_task_operations::board::edit(&link, vec![tedi_task_operations::conflict_resolve::FieldEdit { field, seen, new }], mode).await

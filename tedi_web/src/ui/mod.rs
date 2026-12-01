@@ -200,6 +200,12 @@ impl Ctx {
 		self.setup.read().as_ref()?.me.clone()
 	}
 
+	/// A viewer by their GitHub login; one never connected, by what the gate names them.
+	fn person(&self, viewer: &str) -> String {
+		let setup = self.setup.read();
+		setup.as_ref().and_then(|s| s.people.get(viewer)).map_or_else(|| viewer.to_string(), Clone::clone)
+	}
+
 	/// Each as kept: the team's, then the viewer's own.
 	fn views(&self) -> Vec<View> {
 		let setup = self.setup.read();
