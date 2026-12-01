@@ -28,6 +28,8 @@ pub struct Setup {
 	pub me: Option<String>,
 	/// The viewer, as their library is kept: what the gate names them, or the instance's GitHub user ungated.
 	pub viewer: String,
+	/// Each viewer's GitHub login, as their connection last signed; one never connected has none.
+	pub people: BTreeMap<String, String>,
 	/// Each viewer brings their own keys and scopes; an ungated instance is its operator's alone.
 	pub accounts: bool,
 	/// What a card sits in, by name: their buckets are a state grouping's columns.
@@ -723,23 +725,19 @@ pub enum LibraryEdit {
 	},
 }
 
-/// What a viewer brings: keys to GitHub, and the scopes of it they want stored.
+/// A viewer's GitHub, as the connection their gate's account holds of it, and what of it is stored here.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Account {
-	/// Whose the keys are: they all answer one.
+	/// Whom the connection signs as; none: it can't be acted with.
 	pub login: Option<String>,
-	pub keys: Vec<Key>,
+	/// Why it can't, when it can't.
+	pub unusable: Option<String>,
+	/// Where the connection is managed: added, its repositories chosen, removed.
+	pub manage: Option<String>,
 	pub scopes: Vec<Stored>,
 }
 
-/// A GitHub token, by the owner it is used on; the token itself stays with the server.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Key {
-	pub owner: String,
-	pub outcome: Option<Outcome>,
-}
-
-/// `owner` or `owner/repo`, stored here as far as the key on that owner sees it.
+/// An owner the connection reaches, stored here as far as it sees it.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Stored {
 	pub scope: String,
@@ -753,18 +751,6 @@ pub struct Stored {
 pub struct Outcome {
 	pub at: jiff::Timestamp,
 	pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub enum AccountEdit {
-	/// Verified against GitHub before it is kept, in the place of one held on that owner.
-	Key {
-		owner: String,
-		token: String,
-	},
-	DropKey(String),
-	Scope(String),
-	DropScope(String),
 }
 
 #[get("/api/setup", headers: HeaderMap)]
@@ -862,12 +848,6 @@ pub async fn resolve(link: IssueLink, resolution: String) -> Result<Option<Strin
 #[get("/api/account", headers: HeaderMap)]
 pub async fn account() -> Result<Account, ServerFnError> {
 	crate::server::account(&headers).await.map_err(failed)
-}
-
-/// The requesting viewer's, after `edit`.
-#[post("/api/account/edit", headers: HeaderMap)]
-pub async fn edit_account(edit: AccountEdit) -> Result<Account, ServerFnError> {
-	crate::server::edit_account(&headers, edit).await.map_err(failed)
 }
 
 /// The requesting viewer's.

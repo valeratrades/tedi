@@ -66,6 +66,9 @@ pub trait GithubClient: Send + Sync {
 	/// Fetch the authenticated user's login name
 	async fn fetch_authenticated_user(&self) -> Result<String, GithubError>;
 
+	/// The accounts a person's `token` (a GitHub App's user token) reaches: those the App is installed on and they can see, by login.
+	async fn installations_of(&self, token: &str) -> Result<Vec<String>, GithubError>;
+
 	/// Fetch a single issue by number
 	async fn fetch_issue(&self, repo: RepoInfo, issue_number: u64) -> Result<GithubIssue, GithubError>;
 
@@ -682,6 +685,41 @@ impl GithubClient for RealGithubClient {
 
 		let user = res.json::<GithubUser>().await?;
 		Ok(user.login)
+	}
+
+	async fn installations_of(&self, token: &str) -> Result<Vec<String>, GithubError> {
+		#[derive(Deserialize)]
+		struct Page {
+			total_count: usize,
+			installations: Vec<Installation>,
+		}
+		#[derive(Deserialize)]
+		struct Installation {
+			account: GithubUser,
+		}
+		let mut owners = Vec::new();
+		//LOOP pages until every installation GitHub counted is listed
+		for page in 1.. {
+			let res = self
+				.http_client
+				.get(format!("https://api.github.com/user/installations?per_page=100&page={page}"))
+				.header("User-Agent", "Rust Github Client")
+				.bearer_auth(token)
+				.send()
+				.await?;
+			if !res.status().is_success() {
+				let status = res.status();
+				let body = res.text().await.unwrap_or_default();
+				return Err(GithubError::new_api(status, body, "list a user's installations".to_string()));
+			}
+			let Page { total_count, installations } = res.json::<Page>().await?;
+			let last = installations.is_empty();
+			owners.extend(installations.into_iter().map(|i| i.account.login));
+			if last || owners.len() >= total_count {
+				break;
+			}
+		}
+		Ok(owners)
 	}
 
 	async fn fetch_issue(&self, repo: RepoInfo, issue_number: u64) -> Result<GithubIssue, GithubError> {
@@ -1621,6 +1659,10 @@ impl GithubClient for RetryingGithubClient {
 
 	async fn fetch_authenticated_user(&self) -> Result<String, GithubError> {
 		retrying!(self.inner.fetch_authenticated_user())
+	}
+
+	async fn installations_of(&self, token: &str) -> Result<Vec<String>, GithubError> {
+		retrying!(self.inner.installations_of(token))
 	}
 
 	async fn fetch_issue(&self, repo: RepoInfo, issue_number: u64) -> Result<GithubIssue, GithubError> {

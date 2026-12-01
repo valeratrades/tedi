@@ -3,6 +3,7 @@
 //! lock itself.
 
 mod accounts;
+mod connections;
 mod migrate;
 
 use std::{
@@ -14,8 +15,9 @@ use std::{
 };
 
 use accounts::Caller;
-pub use accounts::{account, edit_account};
+pub use accounts::account;
 use color_eyre::eyre::{Result, WrapErr as _, bail, eyre};
+pub use connections::Connections;
 use dioxus::server::{
 	DioxusRouterExt as _, FullstackState,
 	axum::{self, Router, body::Bytes, routing::post},
@@ -79,8 +81,9 @@ pub struct Source {
 
 /// Whose library a request reads and edits.
 pub enum Viewer {
-	/// Behind a gate naming the signed-in user in this header; a request without it is refused.
-	Header(String),
+	/// Behind a gate naming the signed-in user in `name`, a request without it refused; each acts on GitHub through the
+	/// connection `connections` holds of them.
+	Header { name: String, connections: Connections },
 	/// Ungated: whoever runs this instance, as its GitHub user.
 	Operator,
 }
@@ -156,9 +159,13 @@ pub fn changes(headers: &HeaderMap) -> Result<ServerEvents<Tick>> {
 pub async fn setup(headers: &HeaderMap) -> Result<Setup> {
 	let s = settings();
 	Ok(Setup {
-		me: Caller::of(headers)?.act(async { client::login() }).await,
+		me: Caller::of(headers).await?.act(async { client::login() }).await,
 		viewer: viewer(headers)?,
-		accounts: matches!(s.viewer, Viewer::Header(_)),
+		people: match settings().viewer {
+			Viewer::Header { .. } => accounts::people()?,
+			Viewer::Operator => BTreeMap::new(), // the operator alone, whose login is `me`
+		},
+		accounts: matches!(s.viewer, Viewer::Header { .. }),
 		workflows: s.workflows.trees.clone(),
 		views: s.views.clone(),
 		orgs: s.orgs.clone(),
@@ -170,7 +177,7 @@ pub async fn setup(headers: &HeaderMap) -> Result<Setup> {
 
 /// Its parts, a line each, as they are read: those the queries `first` show before the others.
 pub async fn board(headers: &HeaderMap, first: Vec<String>) -> Result<impl Stream<Item = Result<Bytes>> + use<>> {
-	let reach = Caller::of(headers)?.reach;
+	let reach = Caller::of(headers).await?.reach;
 	let first: Vec<Query> = first.iter().map(|q| q.parse()).collect::<Result<_, _>>()?;
 	let store = current().await?;
 	let steps = steps(&store, &reach, &first);
@@ -188,7 +195,7 @@ pub fn off(what: &str, percent: u64, late: u64) {
 }
 
 pub async fn query(headers: &HeaderMap, asked: String) -> Result<Answer> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let login = caller.act(async { client::login() }).await;
 	let board = whole(caller.reach).await?;
 	let hits = asked.parse::<Query>()?.run(&Within::default(), &board.cards, login.as_deref())?;
@@ -206,13 +213,13 @@ pub async fn query(headers: &HeaderMap, asked: String) -> Result<Answer> {
 }
 
 pub async fn view(headers: &HeaderMap, query: String, group: GroupBy) -> Result<Listing> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let login = caller.act(async { client::login() }).await;
 	tedi_task_operations::board::listing(&whole(caller.reach).await?, query, &group, &settings().workflows.trees, login.as_deref())
 }
 
 pub async fn edit(headers: &HeaderMap, link: IssueLink, edits: Vec<FieldEdit>) -> Result<Edited> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	let edited = caller.act(tedi_task_operations::board::edit(&link, edits, settings().mode)).await;
 	changed().await; // a failed edit may still have pulled
@@ -220,7 +227,7 @@ pub async fn edit(headers: &HeaderMap, link: IssueLink, edits: Vec<FieldEdit>) -
 }
 
 pub async fn move_card(headers: &HeaderMap, link: IssueLink, workflow: String, to: State, seen: Option<State>) -> Result<Edited> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	let Some(me) = caller.act(async { client::login() }).await else {
 		bail!("who moves it is unknown: bring a key of yours to GitHub, under your account");
@@ -243,7 +250,7 @@ pub async fn move_card(headers: &HeaderMap, link: IssueLink, workflow: String, t
 }
 
 pub async fn set_milestone(headers: &HeaderMap, link: IssueLink, repo: String, seen: Option<MilestoneLink>, new: Option<MilestoneLink>) -> Result<Edited> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let (owner, name) = repo.split_once('/').ok_or_else(|| eyre!("a milestone's repo is `owner/repo`, not {repo}"))?;
 	let (link, repo) = (caller.reach.issue(link)?, caller.reach.repo(RepoInfo::new(owner, name))?);
 	let set = caller
@@ -254,11 +261,11 @@ pub async fn set_milestone(headers: &HeaderMap, link: IssueLink, repo: String, s
 }
 
 pub async fn thread(headers: &HeaderMap, link: IssueLink) -> Result<Thread> {
-	tedi_task_operations::board::thread(&Caller::of(headers)?.reach.issue(link)?).await
+	tedi_task_operations::board::thread(&Caller::of(headers).await?.reach.issue(link)?).await
 }
 
 pub async fn comment(headers: &HeaderMap, link: IssueLink, edit: CommentEdit) -> Result<Edited> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	let said = caller.act(tedi_task_operations::board::comment(&link, edit, settings().mode)).await;
 	changed().await; // a failed one may still have pulled
@@ -266,7 +273,7 @@ pub async fn comment(headers: &HeaderMap, link: IssueLink, edit: CommentEdit) ->
 }
 
 pub async fn request_review(headers: &HeaderMap, link: IssueLink, reviewer: String, on: bool) -> Result<()> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	caller.act(tedi_task_operations::board::request_review(&link, &reviewer, on)).await?;
 	changed().await;
@@ -274,13 +281,13 @@ pub async fn request_review(headers: &HeaderMap, link: IssueLink, reviewer: Stri
 }
 
 pub async fn pending_conflict(headers: &HeaderMap, link: IssueLink) -> Result<Option<String>> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	caller.act(pending(&link)).await
 }
 
 pub async fn resolve(headers: &HeaderMap, link: IssueLink, resolution: String) -> Result<Option<String>> {
-	let caller = Caller::of(headers)?;
+	let caller = Caller::of(headers).await?;
 	let link = caller.reach.issue(link)?;
 	let resolved = caller.act(async {
 		let Some(path) = tedi_task_operations::board::pending_conflict(&link).await? else {
@@ -926,7 +933,7 @@ fn refused(edited: Result<()>) -> Result<Edited> {
 /// The viewer's key, as their library's file stem.
 fn viewer(headers: &HeaderMap) -> Result<String> {
 	let key = match &settings().viewer {
-		Viewer::Header(name) => headers
+		Viewer::Header { name, .. } => headers
 			.get(name)
 			.ok_or_else(|| eyre!("the request carries no `{name}`: the gate in front of this board names the signed-in user in it"))?
 			.to_str()?

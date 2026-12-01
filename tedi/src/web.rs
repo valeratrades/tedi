@@ -23,7 +23,7 @@ pub struct WebArgs {
 	viewer_header: Option<String>,
 }
 
-pub async fn web_command(settings: &LiveSettings, args: WebArgs, mode: SyncMode) -> Result<()> {
+pub async fn web_command(settings: &LiveSettings, args: WebArgs, mode: SyncMode, mock: bool) -> Result<()> {
 	let config = settings.config()?;
 	let States::Here(board) = config.states()? else {
 		bail!("`tedi web` reads the config's `board` (`workflows`, `views`, `scopes`)");
@@ -51,9 +51,17 @@ pub async fn web_command(settings: &LiveSettings, args: WebArgs, mode: SyncMode)
 		watch,
 		pull_every,
 		webhook_secret: config.github_webhook_secret,
-		viewer: match args.viewer_header {
-			Some(header) => tedi_web::Viewer::Header(header),
-			None => tedi_web::Viewer::Operator,
+		viewer: match (args.viewer_header, mock) {
+			(Some(name), true) => tedi_web::Viewer::Header {
+				name,
+				connections: tedi_web::Connections::Mock(
+					std::env::var(concat!("tedi", "_MOCK_CONNECTIONS"))
+						.map_err(|_| color_eyre::eyre::eyre!("a gated mock reads viewers' connections from `tedi_MOCK_CONNECTIONS`"))?
+						.into(),
+				),
+			},
+			(Some(_), false) => bail!("a gated board acts through each viewer's connection, and no `concierge` holds them"),
+			(None, _) => tedi_web::Viewer::Operator,
 		},
 	})
 	.await

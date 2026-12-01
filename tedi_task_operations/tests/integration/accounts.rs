@@ -1,5 +1,5 @@
-//! Accounts: each viewer behind a gate brings keys and scopes of their own. What they reach is theirs alone, and an
-//! edit is made as them.
+//! Accounts: each viewer behind a gate acts through the GitHub connection their account holds. What its token reaches is
+//! theirs alone, and an edit is made as them.
 
 use std::{
 	collections::BTreeSet,
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
 	common::{Seed, TestContext, parse_virtual},
-	web::{BOARD, SECRET, call, deliver, serve},
+	web::{BOARD, SECRET, call, connect, deliver, serve},
 };
 
 const TEAM: &str = "https://github.com/o/r/issues/1";
@@ -29,7 +29,7 @@ fn config() -> String {
 	format!("watch = [\"o\"]\ngithub_webhook_secret = \"{SECRET}\"\n\n{BOARD}")
 }
 
-/// The team's `o/r#1` and alice's `alice/priv#1` on GitHub; `ka` is alice's key, `kb` bob's, `kc` carol's, whom alice lets into her repo.
+/// The team's `o/r#1` and alice's `alice/priv#1` on GitHub; `ka` is alice's token, `kb` bob's, `kc` carol's, whom alice lets into her repo.
 fn seed(ctx: &TestContext) {
 	ctx.remote(&parse_virtual(&format!("- [ ] Team task <!-- @mock_user {TEAM} -->\n  body\n")), Some(Seed::new(0)));
 	let secret = parse_virtual(&format!("- [ ] Secret plan <!-- @alice {PRIVATE} -->\n  Secret body\n"));
@@ -50,14 +50,6 @@ fn post(port: u16, user: &str, path: &str, body: Value) -> Value {
 	serde_json::from_str(&body).unwrap()
 }
 
-fn bring(port: u16, user: &str, owner: &str, token: &str) {
-	post(port, user, "/api/account/edit", json!({ "edit": { "Key": { "owner": owner, "token": token } } }));
-}
-
-fn scope(port: u16, user: &str, scope: &str) {
-	post(port, user, "/api/account/edit", json!({ "edit": { "Scope": scope } }));
-}
-
 /// The board as `user` is served it, its lines.
 fn board(port: u16, user: &str) -> String {
 	let (status, body) = call(port, "POST", "/api/board", Some(user), Some(json!({ "first": [] })));
@@ -73,11 +65,16 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
 	}
 }
 
-/// alice's scope stored and hers, served on the port.
+fn account(port: u16, user: &str) -> Value {
+	let (status, body) = call(port, "GET", "/api/account", Some(user), None);
+	assert_eq!(status, 200, "{body}");
+	serde_json::from_str(&body).unwrap()
+}
+
+/// alice and bob connected, what alice's connection reaches stored and hers, served on the port.
 fn with_alice(ctx: &TestContext) -> (crate::web::Server, u16) {
+	connect(ctx, &[("alice", "alice", "ka"), ("bob", "bob", "kb")]);
 	let (server, port) = serve(ctx, &config(), &GATED);
-	bring(port, "alice", "alice", "ka");
-	scope(port, "alice", "alice");
 	until("alice's repo is pulled", || board(port, "alice").contains("Secret plan"));
 	post(port, "alice", "/api/refresh", json!({}));
 	until("the team's repo is pulled", || board(port, "alice").contains("Team task"));
@@ -113,7 +110,6 @@ fn attempts() -> Vec<(&'static str, &'static str, Option<Value>)> {
 		("POST", "/api/conflict", Some(json!({ "link": link }))),
 		("POST", "/api/resolve", Some(json!({ "link": link, "resolution": "x" }))),
 		("GET", "/api/account", None),
-		("POST", "/api/account/edit", Some(json!({ "edit": { "Scope": "alice/priv" } }))),
 		("GET", "/api/library", None),
 		("POST", "/api/library/edit", Some(json!({ "edit": { "Open": "ws 1" } }))),
 		("POST", "/api/library/left", Some(json!({ "edits": [{ "Open": "ws 1" }] }))),
@@ -139,8 +135,7 @@ fn what_one_account_brings_is_out_of_anothers_reach() {
 	let ctx = TestContext::build();
 	seed(&ctx);
 	let (_server, port) = with_alice(&ctx);
-	bring(port, "bob", "bob", "kb");
-	assert!(board(port, "alice").contains("Secret day"), "a milestone of the scope is a target");
+	assert!(board(port, "alice").contains("Secret day"), "a milestone of what it reaches is a target");
 	assert!(board(port, "bob").contains("Team task"), "the team's is everyone's");
 
 	for (method, path, body) in attempts() {
@@ -154,9 +149,10 @@ fn what_one_account_brings_is_out_of_anothers_reach() {
 	let (_, unheard_of) = call(port, "POST", "/api/thread", Some("bob"), Some(json!({ "link": "https://github.com/alice/nowhere/issues/1" })));
 	assert_eq!(refused.replace("priv", "nowhere"), unheard_of, "nor does a refusal tell whether it is here");
 
-	// bob's own scope names it by now: his key lists none of it
-	until("bob's scope is tried", || call(port, "GET", "/api/account", Some("bob"), None).1.contains("\"at\""));
-	assert!(!board(port, "bob").contains("Secret"), "a scope reaches what its own key lists");
+	until("bob's connection is pulled", || {
+		account(port, "bob")["login"] == "bob" && call(port, "GET", "/api/setup", Some("bob"), None).1.contains("\"bob\":\"bob\"")
+	});
+	assert!(!board(port, "bob").contains("Secret"), "a connection reaches what its own token lists");
 
 	assert_eq!(
 		post(port, "alice", "/api/thread", json!({ "link": PRIVATE }))["comments"],
@@ -166,7 +162,7 @@ fn what_one_account_brings_is_out_of_anothers_reach() {
 }
 
 #[test]
-fn a_repo_gone_from_the_keys_listing_leaves_reach() {
+fn what_a_connection_no_longer_reaches_leaves_reach() {
 	let ctx = TestContext::build();
 	seed(&ctx);
 	let (_server, port) = with_alice(&ctx);
@@ -176,51 +172,53 @@ fn a_repo_gone_from_the_keys_listing_leaves_reach() {
 	let (status, _) = call(port, "POST", "/api/thread", Some("alice"), Some(json!({ "link": PRIVATE })));
 	assert_ne!(status, 200);
 
-	// given back, then the key revoked
 	ctx.remote_tokens(&[("ka", "alice", &["alice/priv"])]);
 	post(port, "alice", "/api/refresh", json!({}));
 	until("it is back", || board(port, "alice").contains("Secret plan"));
+	connect(&ctx, &[("bob", "bob", "kb")]);
+	assert!(!board(port, "alice").contains("Secret"), "a connection removed takes its reach at once, before any pull");
+	let held = account(port, "alice");
+	assert_eq!(held["login"], Value::Null);
+	assert!(held["unusable"].as_str().unwrap().contains("no GitHub"), "it says why: {held}");
+
+	connect(&ctx, &[("alice", "alice", "ka")]);
+	until("it is back with the connection", || board(port, "alice").contains("Secret plan"));
 	ctx.remote_tokens(&[]);
 	post(port, "alice", "/api/refresh", json!({}));
-	until("it leaves with the key", || !board(port, "alice").contains("Secret"));
-	let (_, account) = call(port, "GET", "/api/account", Some("alice"), None);
-	assert!(account.contains("Bad credentials"), "the key says why: {account}");
+	until("it leaves with the token GitHub no longer takes", || !board(port, "alice").contains("Secret"));
 }
 
 #[test]
-fn a_key_is_verified_kept_and_never_sent_back() {
+fn a_viewers_github_is_their_connection_and_tedi_keeps_no_token() {
 	let ctx = TestContext::build();
 	seed(&ctx);
-	let (_server, port) = serve(&ctx, &config(), &GATED);
-	let bring = |owner: &str, token: &str| {
-		call(
-			port,
-			"POST",
-			"/api/account/edit",
-			Some("alice"),
-			Some(json!({ "edit": { "Key": { "owner": owner, "token": token } } })),
-		)
-	};
-	assert_ne!(bring("alice", "nonsense").0, 200, "GitHub knows no such token");
-	let (status, held) = bring("Alice", "ka");
-	assert_eq!(status, 200, "{held}");
-	let held: Value = serde_json::from_str(&held).unwrap();
-	assert_eq!(held["login"], "alice", "the login is the key's, never typed");
-	assert_eq!(held["keys"][0]["owner"], "alice");
-	assert_ne!(bring("bob", "kb").0, 200, "another person's key");
-
+	let (_server, port) = with_alice(&ctx);
+	let held = account(port, "alice");
+	assert_eq!(held["login"], "alice", "the login is the connection's, never typed");
+	assert_eq!(held["scopes"][0]["scope"], "alice", "what it reaches is the App's installations it sees, never typed either");
 	for path in ["/api/account", "/api/setup", "/api/library"] {
 		assert!(!call(port, "GET", path, Some("alice"), None).1.contains("\"ka\""), "{path}");
 	}
-	let file = ctx.xdg.data_dir().join("web/accounts/alice.json");
-	let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(file).unwrap().permissions());
-	assert_eq!(mode & 0o777, 0o600);
+	let kept = std::fs::read_to_string(ctx.xdg.data_dir().join("web/accounts/alice.json")).unwrap();
+	assert!(!kept.contains("ka"), "{kept}");
+	assert_eq!(account(port, "carol")["unusable"], "no GitHub is connected to your account");
+}
 
-	post(port, "alice", "/api/account/edit", json!({ "edit": { "DropKey": "alice" } }));
-	assert_eq!(
-		serde_json::from_str::<Value>(&call(port, "GET", "/api/account", Some("alice"), None).1).unwrap()["login"],
-		Value::Null
-	);
+#[test]
+fn keys_kept_before_connections_are_dropped_as_the_server_starts() {
+	let ctx = TestContext::build();
+	seed(&ctx);
+	let web = ctx.xdg.data_dir().join("web");
+	std::fs::create_dir_all(web.join("accounts")).unwrap();
+	std::fs::write(web.join("version"), "3").unwrap();
+	std::fs::write(
+		web.join("accounts/alice.json"),
+		json!({ "login": "alice", "keys": { "alice": "ka" }, "scopes": { "alice": { "listed": ["alice/priv"], "outcome": null } } }).to_string(),
+	)
+	.unwrap();
+	let (_server, port) = serve(&ctx, &config(), &GATED);
+	assert!(!web.join("accounts/alice.json").exists());
+	assert!(!board(port, "alice").contains("Secret"), "what a key listed is no reach without a connection");
 }
 
 #[test]
@@ -237,8 +235,8 @@ fn a_move_is_its_viewers() {
 			Some(json!({ "link": link, "workflow": "kanban", "to": "selected", "seen": null })),
 		)
 	};
-	let (status, body) = select("bob", TEAM);
-	assert_ne!(status, 200, "bob brought no key: who moves it is unknown: {body}");
+	let (status, body) = select("carol", TEAM);
+	assert_ne!(status, 200, "carol connected nothing: who moves it is unknown: {body}");
 
 	// created since the last pull
 	ctx.remote_in(
@@ -264,8 +262,7 @@ fn a_comment_is_edited_by_its_authors_account_alone() {
 	let ctx = TestContext::build();
 	seed(&ctx);
 	let (_server, port) = with_alice(&ctx);
-	bring(port, "carol", "alice", "kc");
-	scope(port, "carol", "alice/priv");
+	connect(&ctx, &[("alice", "alice", "ka"), ("carol", "carol", "kc")]);
 	until("carol reaches it", || board(port, "carol").contains("Secret plan"));
 
 	assert_eq!(
@@ -293,7 +290,7 @@ fn a_comment_is_edited_by_its_authors_account_alone() {
 }
 
 #[test]
-fn a_delivery_is_taken_for_an_accounts_scope() {
+fn a_delivery_is_taken_for_what_a_connection_reaches() {
 	let ctx = TestContext::build();
 	seed(&ctx);
 	let (_server, port) = with_alice(&ctx);

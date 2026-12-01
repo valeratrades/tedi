@@ -1015,6 +1015,17 @@ impl GithubClient for MockGithubClient {
 		}
 	}
 
+	/// The owners of the repos the token sees.
+	async fn installations_of(&self, token: &str) -> Result<Vec<String>, GithubError> {
+		self.log_call(&format!("installations_of({token})"));
+		let tokens = self.tokens.lock().unwrap();
+		let held = tokens
+			.get(token)
+			.ok_or_else(|| GithubError::new_api(reqwest::StatusCode::UNAUTHORIZED, "Bad credentials".to_string(), "mock".to_string()))?;
+		let owners: BTreeSet<String> = held.repos.iter().map(|r| r.split_once('/').expect("owner/repo").0.to_string()).collect();
+		Ok(owners.into_iter().collect())
+	}
+
 	#[instrument(skip_all, fields(issue_number))]
 	async fn fetch_issue(&self, repo: RepoInfo, issue_number: u64) -> Result<GithubIssue, GithubError> {
 		let owner = repo.owner().expect("github repo");

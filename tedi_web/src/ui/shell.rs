@@ -174,7 +174,7 @@ fn Shelves() -> Element {
 						onclick: move |e: MouseEvent| { e.stop_propagation(); let mut m = ctx.modal; m.set(Some(Modal::Account)); },
 						match me {
 							Some(me) => rsx! { Avatar { login: me } },
-							None => rsx! { Icon { glyph: Glyph::User, class: "size-4" } "Bring your keys" },
+							None => rsx! { Icon { glyph: Glyph::User, class: "size-4" } "Connect GitHub" },
 						}
 					}
 				} else if let Some(me) = me {
@@ -380,7 +380,7 @@ fn ShelfRow(row: Row) -> Element {
 					Icon { glyph: Glyph::Star, class: "size-3 fill-accent-warn text-accent-warn group-hover/row:hidden" }
 				}
 				if !faces.is_empty() {
-					Faces { logins: faces.clone() }
+					Faces { viewers: faces.clone() }
 				}
 				if own.is_none() && !matches!(go, Go::Panel(ref id) if id.0.starts_with("sprint:")) && !matches!(go, Go::Joined(_)) {
 					span { class: "relative group-hover/row:hidden", title: "the team's, read-only: fork to edit", Icon { glyph: Glyph::Lock, class: "size-3 text-ink-faint" } }

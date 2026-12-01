@@ -315,9 +315,11 @@ pub(super) fn Avatar(login: String) -> Element {
 	}
 }
 
-/// Everyone on something, overlapping as a stack: the first three, then how many more.
+/// Everyone on something, by viewer, overlapping as a stack: the first three, then how many more.
 #[component]
-pub(super) fn Faces(logins: Vec<String>) -> Element {
+pub(super) fn Faces(viewers: Vec<String>) -> Element {
+	let ctx = use_context::<Ctx>();
+	let logins: Vec<String> = viewers.iter().map(|v| ctx.person(v)).collect();
 	let more = logins.len().saturating_sub(3);
 	let all = logins.join(", ");
 	rsx! {

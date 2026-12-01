@@ -13,7 +13,7 @@ use tedi_core::board::{GroupBy, Order, Query, QueryError, Scope, Shown, Slice, T
 use super::{Pinned, Settings, Shares, Snapshot, items, move_scopes, put, source_repo, viewed, write_library, write_shares};
 use crate::api::{Arrangement, Boxes, Boxing, Construction, Drafts, Forked, Item, Lens, Library, Owner, ShareLink, Tints, Upstream, View, Workspace};
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 type ColumnLayouts = BTreeMap<String, OldColumns>;
 
@@ -45,6 +45,13 @@ pub(super) async fn migrate(settings: &Settings) -> Result<()> {
 			.await
 			.wrap_err_with(|| format!("bringing {} to version 3; as it was: {}", web.display(), before.display()))?;
 		tracing::info!("{} brought to version 3; as it was: {}", web.display(), before.display());
+	}
+	if held < 4 {
+		// tokens tedi no longer keeps: each viewer's connection lists what they reach anew
+		for key in jsons(&web.join("accounts"))? {
+			std::fs::remove_file(web.join("accounts").join(format!("{key}.json")))?;
+		}
+		tracing::info!("{} brought to version 4: the accounts' keys are dropped", web.display());
 	}
 	let fresh = web.join("version.new");
 	std::fs::write(&fresh, VERSION.to_string())?;

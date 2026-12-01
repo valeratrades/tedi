@@ -440,7 +440,7 @@ pub(super) fn Share() -> Element {
 		Popover { open: open(), on_open_change: move |v| open.set(v),
 			PopoverTrigger { class: "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] px-1.5 text-ink-soft hover:bg-hover hover:text-ink", aria_label: "Share",
 				if !members.is_empty() {
-					Faces { logins: faces.clone() }
+					Faces { viewers: faces.clone() }
 				}
 				Icon { glyph: Glyph::Share, class: "size-4" }
 			}
@@ -459,15 +459,15 @@ pub(super) fn Share() -> Element {
 					div { class: "my-0.5 h-px bg-border-subtle" }
 					if let Some(owner) = owner.clone() {
 						div { class: "flex h-7 items-center gap-2",
-							Avatar { login: owner.clone() }
-							span { class: "flex-1 truncate text-body", "{owner}" }
+							Avatar { login: ctx.person(&owner) }
+							span { class: "flex-1 truncate text-body", "{ctx.person(&owner)}" }
 							span { class: "text-caption text-ink-soft", "Owner" }
 						}
 					}
 					for (viewer, role) in members.clone() {
 						div { key: "{viewer}", class: "flex h-7 items-center gap-1",
-							Avatar { login: viewer.clone() }
-							span { class: "ml-1 flex-1 truncate text-body", "{viewer}" }
+							Avatar { login: ctx.person(&viewer) }
+							span { class: "ml-1 flex-1 truncate text-body", "{ctx.person(&viewer)}" }
 							if mine {
 								for to in [Role::Reader, Role::Writer] {
 									button {
