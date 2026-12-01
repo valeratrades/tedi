@@ -8,7 +8,7 @@ use tilers::dioxus::{Band, PanelId};
 
 use super::{
 	Ctx, Editing, Modal,
-	card::Avatar,
+	card::{Avatar, Faces},
 	icons::{Glyph, Icon},
 	kit::{IconBtn, Kbd},
 	library::{NameForm, fork},
@@ -18,7 +18,7 @@ use super::{
 	view::{count, outcome},
 	workspace,
 };
-use crate::api::{Item, LibraryEdit, Origin, Shelf, Workspace};
+use crate::api::{Access, Item, Joined, LibraryEdit, Origin, Shelf, Workspace};
 
 /// The shelves; on a phone the same in a sheet behind ☰.
 #[component]
@@ -50,6 +50,7 @@ fn Shelves() -> Element {
 	let team = setup.workspaces.iter().map(|(name, w)| (name, w, None));
 	let own = library.workspaces.iter().map(|(name, w)| (name, w, Some(Shelf::Workspaces)));
 	let open = ctx.open_workspace();
+	let bands = |tiles: &crate::api::Arrangement| tiles.keys().map(ToString::to_string).collect::<Vec<_>>().join("·");
 	let mut workspaces: Vec<Row> = team
 		.chain(own)
 		.map(|(name, Workspace { tiles, .. }, own)| Row {
@@ -60,9 +61,32 @@ fn Shelves() -> Element {
 			favorite: Some(Item::Workspace(name.clone())),
 			own,
 			current: open.as_ref() == Some(name),
-			meta: tiles.keys().map(ToString::to_string).collect::<Vec<_>>().join("·"),
+			meta: bands(tiles),
+			faces: match (own, library.access.get(name)) {
+				(Some(_), Some(Access { members, .. })) if !members.is_empty() => [setup.viewer.clone()].into_iter().chain(members.keys().cloned()).collect(),
+				_ => Vec::new(),
+			},
 		})
 		.collect();
+	let at = ctx.workspace.read().clone();
+	workspaces.extend(ctx.joined.read().iter().map(
+		|(
+			id,
+			Joined {
+				owner, name, workspace, members, ..
+			},
+		)| Row {
+			glyph: Glyph::Workspace,
+			label: name.clone(),
+			depth: 0,
+			go: Go::Joined(id.clone()),
+			favorite: None,
+			own: None,
+			current: at.as_ref() == Some(id),
+			meta: bands(&workspace.tiles),
+			faces: [owner.clone()].into_iter().chain(members.keys().cloned()).collect(),
+		},
+	));
 	workspaces.sort_by_key(|r| !r.favorite.as_ref().is_some_and(starred)); // stable: favorites first, else in order
 
 	let mut views: Vec<Row> = ctx
@@ -75,6 +99,7 @@ fn Shelves() -> Element {
 			current: ctx.shows(&PanelId(format!("view:{}", v.name))),
 			depth: 0,
 			meta: String::new(),
+			faces: Vec::new(),
 			go: Go::Panel(PanelId(format!("view:{}", v.name))),
 			label: v.name,
 		})
@@ -92,6 +117,7 @@ fn Shelves() -> Element {
 			own: library.scopes.contains_key(&s.path).then_some(Shelf::Scopes),
 			current: false,                                                                                // applied, it is its terms
 			meta: ctx.open_in(&Slice::Terms(s.scope.filter())).map(|n| n.to_string()).unwrap_or_default(), // before the board arrives
+			faces: Vec::new(),
 			go: Go::Scope(s.path),
 		})
 		.collect();
@@ -111,6 +137,7 @@ fn Shelves() -> Element {
 				1 => s.nodes.len().to_string(),
 				_ => format!("{} {}", s.link.repo_info().repo(), s.nodes.len()),
 			},
+			faces: Vec::new(),
 		})
 		.collect();
 
@@ -190,6 +217,8 @@ struct Row {
 	current: bool,
 	/// A scope's open cards, or the bands a workspace has arranged.
 	meta: String,
+	/// Everyone on a shared workspace.
+	faces: Vec<String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -197,6 +226,8 @@ enum Go {
 	/// Opened on the dock, or dragged onto it.
 	Panel(PanelId),
 	Workspace(String),
+	/// Another's, by id.
+	Joined(String),
 	/// Copied into the open workspace.
 	Scope(String),
 }
@@ -247,6 +278,7 @@ fn key_of(go: &Go) -> String {
 	match go {
 		Go::Panel(id) => id.0.clone(),
 		Go::Workspace(n) => format!("workspace:{n}"),
+		Go::Joined(id) => format!("joined:{id}"),
 		Go::Scope(p) => format!("scope:{p}"),
 	}
 }
@@ -267,11 +299,13 @@ fn ShelfRow(row: Row) -> Element {
 		own,
 		current,
 		meta,
+		faces,
 	} = row;
 	let starred = favorite.as_ref().is_some_and(|f| ctx.favorite(f));
 	let to = match &go {
 		Go::Panel(id) => Some(ctx.at_panel(id)),
 		Go::Workspace(name) => Some(ctx.at_workspace(name)),
+		Go::Joined(id) => Some(ctx.at_joined(id)),
 		Go::Scope(_) => None, // an edit of the workspace, not a move
 	};
 	let rename = {
@@ -345,7 +379,10 @@ fn ShelfRow(row: Row) -> Element {
 				if starred {
 					Icon { glyph: Glyph::Star, class: "size-3 fill-accent-warn text-accent-warn group-hover/row:hidden" }
 				}
-				if own.is_none() && !matches!(go, Go::Panel(ref id) if id.0.starts_with("sprint:")) {
+				if !faces.is_empty() {
+					Faces { logins: faces.clone() }
+				}
+				if own.is_none() && !matches!(go, Go::Panel(ref id) if id.0.starts_with("sprint:")) && !matches!(go, Go::Joined(_)) {
 					span { class: "relative group-hover/row:hidden", title: "the team's, read-only: fork to edit", Icon { glyph: Glyph::Lock, class: "size-3 text-ink-faint" } }
 				}
 				if !meta.is_empty() {
@@ -370,7 +407,7 @@ fn ShelfRow(row: Row) -> Element {
 								IconBtn { glyph: Glyph::X, title: "Delete", onclick: move |_| deleting.set(true) }
 							}
 						},
-						None if !matches!(go, Go::Panel(ref id) if id.0.starts_with("sprint:")) => rsx! { IconBtn { glyph: Glyph::Fork, title: "Fork into your library", onclick: forking } },
+						None if !matches!(go, Go::Panel(ref id) if id.0.starts_with("sprint:")) && !matches!(go, Go::Joined(_)) => rsx! { IconBtn { glyph: Glyph::Fork, title: "Fork into your library", onclick: forking } },
 						None => rsx! {},
 					}
 				}
@@ -407,7 +444,7 @@ pub(super) fn TopBar() -> Element {
 			if let Some(band) = band {
 				span { class: "hidden h-5 items-center rounded-[var(--control-radius)] border border-border-subtle px-1.5 text-mono-s text-ink-soft md:inline-flex", title: "the arrangement live for this window's width", "{band}" }
 			}
-			IconBtn { glyph: Glyph::Share, title: "Copy a link to this workspace", onclick: move |_| workspace::share_screen(ctx) }
+			workspace::Share {}
 			IconBtn { glyph: Glyph::Help, title: "Keys and help", onclick: move |_| { let mut m = ctx.modal; m.set(Some(Modal::Help)); } }
 		}
 	}

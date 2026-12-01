@@ -7,14 +7,14 @@ use tilers::dioxus::{Band, PanelId};
 
 use super::{
 	Ctx, Modal,
-	card::{Chip, Tone, ago},
+	card::{Avatar, Chip, Faces, Tone, ago},
 	icons::{Glyph, Icon},
-	kit::{Btn, MenuItem as Row, Style},
+	kit::{Btn, IconBtn, MenuItem as Row, Style},
 	library::NameForm,
 	route,
 	toast::Tone as Said,
 };
-use crate::api::{self, Construction, Item, Kept, LibraryEdit, Origin, Owner, ShareLink, Shared, Shelf, Workspace, band_name};
+use crate::api::{self, Access, Construction, Item, Joined, Kept, LibraryEdit, Origin, Role, ShareLink, Shared, Shelf, Workspace, band_name};
 
 /// Where `link` opens this board: its origin and the path it is served under.
 pub(super) fn share_url(link: &ShareLink) -> String {
@@ -30,15 +30,47 @@ pub(super) fn copy_link(ctx: Ctx, link: &ShareLink) {
 	});
 }
 
+/// Whose the open workspace is.
+#[derive(Clone, PartialEq)]
+enum Whose {
+	Mine,
+	Team,
+	/// Another's the viewer is a member of, by id.
+	Joined(String, Joined),
+}
+
 /// The open workspace, as last edited, and whose it is.
-fn current(ctx: &Ctx) -> Option<(String, Owner, Workspace)> {
+fn current(ctx: &Ctx) -> Option<(String, Whose, Workspace)> {
 	if ctx.viewing.read().is_some() {
-		return None; // another viewer's is on the dock
+		return None; // a pinned version is on the dock
+	}
+	if let Some((id, joined)) = ctx.open_joined() {
+		return Some((joined.name.clone(), Whose::Joined(id, joined.clone()), joined.workspace));
 	}
 	let name = ctx.open_workspace()?;
 	let own = ctx.library.read().as_ref()?.workspaces.contains_key(&name);
 	let workspace = ctx.workspace_named(&name)?;
-	Some((name, if own { Owner::Viewer(String::new()) } else { Owner::Team }, workspace))
+	Some((name, if own { Whose::Mine } else { Whose::Team }, workspace))
+}
+
+/// Where the open workspace opens live: the viewer's own to whoever its access lets in, another's to its members.
+pub(super) fn copy_address(ctx: Ctx) {
+	let Some(id) = ctx.workspace.peek().clone() else {
+		return ctx.none_open();
+	};
+	let id = match ctx.open_joined() {
+		Some(_) => id,
+		None => format!("{}/{id}", ctx.setup.peek().as_ref().expect("a workspace opens once setup arrived").viewer),
+	};
+	let url = format!(
+		"{}{}",
+		web_sys::window().expect("a browser window").location().origin().expect("a page has an origin"),
+		ctx.at_joined(&id).href()
+	);
+	ev_lib::uikit_dioxus::write_clipboard(&url.clone(), move |copied| match copied {
+		true => ctx.say("share", Said::Success, format!("Link copied · {url}"), None),
+		false => ctx.say("share", Said::Error, "the browser refused the clipboard", None),
+	});
 }
 
 /// The workspaces last selected that are still there.
@@ -51,21 +83,25 @@ fn recent(ctx: &Ctx) -> Vec<String> {
 /// ⌘S: what is yet to settle, saved now.
 fn save(ctx: Ctx) {
 	match current(&ctx) {
-		Some((name, Owner::Viewer(_), _)) =>
+		Some((name, Whose::Mine | Whose::Joined(_, Joined { role: Role::Writer, .. }), _)) =>
 			_ = spawn(async move {
 				ctx.flush().await;
 				ctx.say("workspace", Said::Success, format!("Saved {name}"), None);
 			}),
-		Some((name, Owner::Team, _)) => ctx.say("workspace", Said::Info, format!("{name} is the team's: save it as a copy"), None),
+		Some((name, Whose::Team, _)) => ctx.say("workspace", Said::Info, format!("{name} is the team's: save it as a copy"), None),
+		Some((name, Whose::Joined(_, Joined { owner, .. }), _)) => ctx.say("workspace", Said::Info, format!("{owner} lets you watch {name}: save it as a copy to keep your changes"), None),
 		None => ctx.none_open(),
 	}
 }
 
 /// ⌘⇧C: a pinned link to the open workspace, every band it arranged and its lens.
 pub(super) fn share_screen(ctx: Ctx) {
-	let Some((name, owner, workspace)) = current(&ctx) else {
+	let Some((name, whose, workspace)) = current(&ctx) else {
 		return ctx.none_open();
 	};
+	if let Whose::Joined(..) = whose {
+		return copy_address(ctx); // its owner pins its versions
+	}
 	let drafted = ctx.library.read().as_ref().is_some_and(|l| l.drafts.workspaces.contains_key(&name));
 	spawn(async move {
 		ctx.flush().await;
@@ -73,23 +109,23 @@ pub(super) fn share_screen(ctx: Ctx) {
 			Ok(link) => copy_link(ctx, &link),
 			Err(e) => return ctx.say("share", Said::Error, e.to_string(), None),
 		}
-		if owner == Owner::Team && drafted {
+		if whose == Whose::Team && drafted {
 			ctx.say("workspace", Said::Info, format!("{name} is linked as the team has it: save yours as a copy to share that"), None);
 		}
 	});
 }
 
 /// The open workspace, as last edited, kept as `name` and opened; a copy of the team's remembers it as its upstream.
-fn keep_as(ctx: Ctx, name: String, from: (String, Owner, Workspace)) {
-	let (upstream, owner, workspace) = from;
+fn keep_as(ctx: Ctx, name: String, from: (String, Whose, Workspace)) {
+	let (upstream, whose, workspace) = from;
 	spawn(async move {
-		if owner == Owner::Team
-			&& !ctx
-				.keep(LibraryEdit::Fork {
-					from: Origin::Team(Item::Workspace(upstream)),
-					name: name.clone(),
-				})
-				.await
+		let origin = match whose {
+			Whose::Mine => None,
+			Whose::Team => Some(Origin::Team(Item::Workspace(upstream))),
+			Whose::Joined(id, _) => Some(Origin::Joined(id)),
+		};
+		if let Some(from) = origin
+			&& !ctx.keep(LibraryEdit::Fork { from, name: name.clone() }).await
 		{
 			return;
 		}
@@ -184,10 +220,14 @@ pub(super) fn WorkspaceSelect() -> Element {
 	let team = ctx.setup.read().as_ref().map(|s| s.workspaces.clone()).unwrap_or_default(); // setup arrives with the library
 	let at = current(&ctx);
 	let recent = recent(&ctx);
-	let own = matches!(at, Some((_, Owner::Viewer(_), _)));
+	let own = matches!(at, Some((_, Whose::Mine, _)));
+	let joined = match &at {
+		Some((_, Whose::Joined(id, joined), _)) => Some((id.clone(), joined.clone())),
+		_ => None,
+	};
 	let drafted = at
 		.as_ref()
-		.is_some_and(|(n, ..)| !own && ctx.setup.read().as_ref().and_then(|s| s.workspaces.get(n).cloned()) != ctx.workspace_named(n));
+		.is_some_and(|(n, whose, _)| *whose == Whose::Team && ctx.setup.read().as_ref().and_then(|s| s.workspaces.get(n).cloned()) != ctx.workspace_named(n));
 	let forked = at.as_ref().is_some_and(|(n, ..)| library.forks.iter().any(|f| f.item == Item::Workspace(n.clone())));
 	let mut close = move || {
 		open.set(false);
@@ -223,16 +263,18 @@ pub(super) fn WorkspaceSelect() -> Element {
 				Icon { glyph: Glyph::ChevronDown, class: "size-3.5 shrink-0 text-ink-soft" }
 			}
 			PopoverContent { align: "start", class: "flex w-72 flex-col gap-0.5 rounded-[var(--radius)] border border-border bg-popover p-1 text-ink",
-				if let Some((name, owner, Workspace { tiles, .. })) = at.clone() {
+				if let Some((name, whose, Workspace { tiles, .. })) = at.clone() {
 					div { class: "flex flex-col gap-1 px-2 py-1.5",
 						div { class: "flex items-center gap-1.5",
 							Icon { glyph: Glyph::Workspace, class: "size-3.5 text-primary-ink" }
 							span { class: "truncate text-body font-semibold", title: if own { "Double-click to rename" }, ondoubleclick: move |_| if own { naming.set(Some(Naming::Rename)) }, "{name}" }
 							span { class: "text-caption text-primary-ink",
-								match (&owner, forked) {
-									(Owner::Team, _) => "team",
-									(_, true) => "fork",
-									_ => "mine",
+								match (&whose, forked) {
+									(Whose::Team, _) => "team".to_string(),
+									(Whose::Joined(_, Joined { owner, role: Role::Writer, .. }), _) => format!("{owner}'s · can edit"),
+									(Whose::Joined(_, Joined { owner, .. }), _) => format!("{owner}'s · can view"),
+									(_, true) => "fork".to_string(),
+									_ => "mine".to_string(),
 								}
 							}
 						}
@@ -279,7 +321,7 @@ pub(super) fn WorkspaceSelect() -> Element {
 											let name = name.clone();
 											spawn(async move {
 												if ctx.keep(LibraryEdit::Revert(Item::Workspace(name.clone()))).await {
-													ctx.switch(&name).await;
+													ctx.switch(&ctx.id_of(&Item::Workspace(name)).expect("the team's has one")).await;
 												}
 											});
 										}
@@ -290,7 +332,24 @@ pub(super) fn WorkspaceSelect() -> Element {
 							if own {
 								Row { selected: false, glyph: Glyph::Pencil, label: "Rename", onclick: move |_| naming.set(Some(Naming::Rename)) }
 							}
-							Row { selected: false, glyph: Glyph::Link, label: "Copy share link", meta: "⌘⇧C", onclick: move |_| { close(); share_screen(ctx); } }
+							Row { selected: false, glyph: Glyph::Link, label: if joined.is_some() { "Copy link" } else { "Copy share link" }, meta: "⌘⇧C", onclick: move |_| { close(); share_screen(ctx); } }
+							if let Some((id, Joined { name, .. })) = joined.clone() {
+								Row {
+									selected: false,
+									glyph: Glyph::X,
+									label: "Leave",
+									onclick: move |_| {
+										close();
+										let (id, name) = (id.clone(), name.clone());
+										spawn(async move {
+											if ctx.keep(LibraryEdit::Leave(id)).await {
+												ctx.reread().await;
+												ctx.say("workspace", Said::Info, format!("Left {name}"), None);
+											}
+										});
+									},
+								}
+							}
 							if own {
 								Row {
 									selected: false,
@@ -320,6 +379,112 @@ pub(super) fn WorkspaceSelect() -> Element {
 						Row { selected: false, glyph: Glyph::Plus, label: "New workspace", onclick: move |_| { close(); spawn(ctx.new_workspace()); } }
 						Row { selected: false, glyph: Glyph::Search, label: "Browse all workspaces…", meta: "Library", onclick: move |_| { close(); ctx.open(PanelId("library:workspaces".into())); } }
 					},
+				}
+			}
+		}
+	}
+}
+
+fn said(role: Option<Role>) -> &'static str {
+	match role {
+		None => "No access",
+		Some(Role::Reader) => "Can view",
+		Some(Role::Writer) => "Can edit",
+	}
+}
+
+/// Who the open workspace is shared with, live: its owner says what its address lets one in as, and what each
+/// member may do; a member sees who else is on it. The team's copies a pinned link.
+#[component]
+pub(super) fn Share() -> Element {
+	let ctx = use_context::<Ctx>();
+	let mut open = use_signal(|| false);
+	let Some((name, whose, _)) = current(&ctx) else {
+		return rsx! { IconBtn { glyph: Glyph::Share, title: "Copy a link to this workspace", onclick: move |_| share_screen(ctx) } };
+	};
+	let (owner, Access { link, members }) = match &whose {
+		Whose::Team => return rsx! { IconBtn { glyph: Glyph::Share, title: "Copy a link to this workspace", onclick: move |_| share_screen(ctx) } },
+		Whose::Mine => (
+			ctx.setup.read().as_ref().map(|s| s.viewer.clone()),
+			ctx.library.read().as_ref().and_then(|l| l.access.get(&name).cloned()).unwrap_or_default(), // none kept: shared with nobody
+		),
+		Whose::Joined(_, joined) => (
+			Some(joined.owner.clone()),
+			Access {
+				link: None,
+				members: joined.members.clone(),
+			},
+		),
+	};
+	let mine = whose == Whose::Mine;
+	let faces: Vec<String> = owner.clone().into_iter().chain(members.keys().cloned()).collect();
+	let set_link = {
+		let name = name.clone();
+		move |link: Option<Role>| {
+			let workspace = name.clone();
+			spawn(async move { _ = ctx.keep(LibraryEdit::Access { workspace, link }).await });
+		}
+	};
+	let set_member = {
+		let name = name.clone();
+		move |(viewer, role): (String, Option<Role>)| {
+			let workspace = name.clone();
+			spawn(async move { _ = ctx.keep(LibraryEdit::Member { workspace, viewer, role }).await });
+		}
+	};
+	let choice = |on: bool| match on {
+		true => "rounded-[var(--control-radius)] bg-selected px-1.5 py-0.5 text-caption text-ink",
+		false => "rounded-[var(--control-radius)] px-1.5 py-0.5 text-caption text-ink-soft hover:bg-hover",
+	};
+	rsx! {
+		Popover { open: open(), on_open_change: move |v| open.set(v),
+			PopoverTrigger { class: "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] px-1.5 text-ink-soft hover:bg-hover hover:text-ink", aria_label: "Share",
+				if !members.is_empty() {
+					Faces { logins: faces.clone() }
+				}
+				Icon { glyph: Glyph::Share, class: "size-4" }
+			}
+			PopoverContent { align: "end", class: "flex w-80 flex-col gap-2 rounded-[var(--radius)] border border-border bg-popover p-3 text-ink",
+				span { class: "truncate text-body font-semibold", "Share “{name}”" }
+				if mine {
+					div { class: "flex items-center gap-1",
+						span { class: "flex-1 text-caption text-ink-soft", "Anyone with the link" }
+						for role in [None, Some(Role::Reader), Some(Role::Writer)] {
+							button { key: "{said(role)}", r#type: "button", class: choice(link == role), aria_pressed: "{link == role}", onclick: { let set_link = set_link.clone(); move |_| set_link(role) }, "{said(role)}" }
+						}
+					}
+				}
+				Btn { style: Style::Outline, glyph: Glyph::Link, disabled: mine && link.is_none() && members.is_empty(), onclick: move |_| copy_address(ctx), "Copy link" }
+				if !members.is_empty() {
+					div { class: "my-0.5 h-px bg-border-subtle" }
+					if let Some(owner) = owner.clone() {
+						div { class: "flex h-7 items-center gap-2",
+							Avatar { login: owner.clone() }
+							span { class: "flex-1 truncate text-body", "{owner}" }
+							span { class: "text-caption text-ink-soft", "Owner" }
+						}
+					}
+					for (viewer, role) in members.clone() {
+						div { key: "{viewer}", class: "flex h-7 items-center gap-1",
+							Avatar { login: viewer.clone() }
+							span { class: "ml-1 flex-1 truncate text-body", "{viewer}" }
+							if mine {
+								for to in [Role::Reader, Role::Writer] {
+									button {
+										key: "{said(Some(to))}",
+										r#type: "button",
+										class: choice(role == to),
+										aria_pressed: "{role == to}",
+										onclick: { let (viewer, set_member) = (viewer.clone(), set_member.clone()); move |_| set_member((viewer.clone(), Some(to))) },
+										"{said(Some(to))}"
+									}
+								}
+								IconBtn { glyph: Glyph::X, title: "Remove {viewer}", onclick: { let (viewer, set_member) = (viewer.clone(), set_member.clone()); move |_| set_member((viewer.clone(), None)) } }
+							} else {
+								span { class: "text-caption text-ink-soft", "{said(Some(role))}" }
+							}
+						}
+					}
 				}
 			}
 		}

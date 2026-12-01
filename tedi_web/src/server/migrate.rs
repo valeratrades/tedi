@@ -493,6 +493,7 @@ impl OldLibrary {
 			forks,
 			recent: self.recent.clone(),
 			received,
+			access: BTreeMap::new(), // shared with nobody before sharing was
 		})
 	}
 }

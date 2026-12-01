@@ -200,7 +200,9 @@ tedi_md → tedi_core → tedi_task_primitives → tedi_task_operations → tedi
        ▲                │   ▲               │
        └─Propose (a PR)─┘   └──Save; a workspace, as it is edited
   library ──share link──► another viewer: a pinned version, read-only until forked
+  library ──a workspace's address──► its members: that one workspace, live
   ```
+  A workspace shared by its address is the exception, and no copy: it stays in its owner's library, its writers edit it there, its readers watch it, their own edits staying on their screen. Who the address lets in, and as what, is its owner's; a change another makes reaches every open board it shows on as a tick of `/api/changes`.
 - `tedi` — interface only: clap enums/dispatch, config, shell init. Parses args, resolves config, calls ops. Owns `config` (v_utils `LiveSettings` binds app identity to the crate that derives it).
 
 ## Search

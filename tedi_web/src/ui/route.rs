@@ -117,6 +117,14 @@ impl Ctx {
 		}
 	}
 
+	/// Another's workspace, by id, as its owner keeps it.
+	pub(super) fn at_joined(&self, id: &str) -> Address {
+		Address {
+			workspace: Some(id.to_string()),
+			..Default::default()
+		}
+	}
+
 	/// What is on screen; none while it is not the viewer's, or not there yet.
 	fn here(&self) -> Option<Address> {
 		let api = (*self.api.read())?;
@@ -177,12 +185,13 @@ impl Ctx {
 		let (mut moving, mut settling) = (self.moving, self.settling);
 		moving += 1;
 		if let Some(id) = &to.workspace {
-			match self.named(id) {
-				Some(Item::Workspace(name)) =>
+			let held = matches!(self.named(id), Some(Item::Workspace(_))) || self.joined.peek().contains_key(id);
+			match held || self.join(id).await {
+				true =>
 					if to.main.is_none() || self.workspace.peek().as_ref() != Some(id) || self.viewing.peek().is_some() {
-						self.switch(&name).await;
+						self.switch(id).await;
 					},
-				_ => self.lost("workspace", id),
+				false => self.lost("workspace", id),
 			}
 		}
 		match &to.main {

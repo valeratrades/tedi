@@ -40,8 +40,8 @@ use tedi_task_operations::{
 use tokio::sync::{Mutex, Notify, OnceCell, broadcast, mpsc};
 
 use crate::api::{
-	Boxes, Boxing, Catalog, Change, Construction, Entry as Cataloged, Fork, Forked, Item, Kept, Library, LibraryEdit, Onto, Origin, Owner, Setup, ShareLink, Shared, Shelf, Upstream, Usage,
-	Version, View, Workspace, diff,
+	Access, Boxes, Boxing, Catalog, Change, Construction, Entry as Cataloged, Fork, Forked, Item, Joined, Kept, Library, LibraryEdit, Onto, Origin, Owner, Role, Setup, ShareLink, Shared,
+	Shelf, Tick, Upstream, Usage, Version, View, Workspace, diff,
 };
 
 /// Each team object's versions, oldest first, with what each holds: a version per commit that changed it.
@@ -140,15 +140,24 @@ pub fn refresh(headers: &HeaderMap) -> Result<()> {
 	Ok(())
 }
 
-pub fn changes() -> ServerEvents<()> {
-	// a lagging board missed ticks, which still says the same thing: reload
-	ServerEvents::from_stream(tokio_stream::wrappers::BroadcastStream::new(CHANGES.subscribe()).map(|_| Ok(())))
+pub fn changes(headers: &HeaderMap) -> Result<ServerEvents<Tick>> {
+	let me = viewer(headers)?;
+	let ticks = tokio_stream::wrappers::BroadcastStream::new(CHANGES.subscribe()).flat_map(move |told| {
+		let ticks = match told {
+			Ok(Told::Board) => vec![Tick::Board],
+			Ok(Told::Library(whom)) => whom.contains(&me).then_some(Tick::Library).into_iter().collect(),
+			Err(_) => vec![Tick::Board, Tick::Library], // a lagging board missed ticks of either kind
+		};
+		futures::stream::iter(ticks.into_iter().map(Ok))
+	});
+	Ok(ServerEvents::from_stream(ticks))
 }
 
 pub async fn setup(headers: &HeaderMap) -> Result<Setup> {
 	let s = settings();
 	Ok(Setup {
 		me: Caller::of(headers)?.act(async { client::login() }).await,
+		viewer: viewer(headers)?,
 		accounts: matches!(s.viewer, Viewer::Header(_)),
 		workflows: s.workflows.trees.clone(),
 		views: s.views.clone(),
@@ -298,22 +307,52 @@ pub async fn library(headers: &HeaderMap) -> Result<Library> {
 pub async fn edit_library(headers: &HeaderMap, edit: LibraryEdit) -> Result<Library> {
 	let key = viewer(headers)?;
 	let _held = LIBRARIES.lock().await;
-	let library = edited(&read_library(&key)?, edit).await?;
-	write_library(&key, &library)?;
-	Ok(library)
+	land(&key, edit).await?;
+	read_library(&key)
 }
 
 pub async fn leave_library(headers: &HeaderMap, edits: Vec<LibraryEdit>) -> Result<()> {
 	let key = viewer(headers)?;
 	let _held = LIBRARIES.lock().await;
-	let mut library = read_library(&key)?;
 	for edit in edits {
-		match edited(&library, edit).await {
-			Ok(after) => library = after,
-			Err(e) => tracing::warn!("{key} left behind an edit that doesn't apply: {e:#}"),
+		if let Err(e) = land(&key, edit).await {
+			tracing::warn!("{key} left behind an edit that doesn't apply: {e:#}");
 		}
 	}
-	write_library(&key, &library)
+	Ok(())
+}
+
+pub async fn joined(headers: &HeaderMap) -> Result<BTreeMap<String, Joined>> {
+	let me = viewer(headers)?;
+	let libraries = {
+		let _held = LIBRARIES.lock().await;
+		libraries()?
+	};
+	let mut out = BTreeMap::new();
+	for (owner, library) in libraries {
+		for (name, Access { members, .. }) in &library.access {
+			let Some(role) = members.get(&me) else { continue };
+			let workspace = library.workspaces.get(name).expect("access is kept for kept workspaces alone").clone();
+			let id = library
+				.ids
+				.iter()
+				.find(|(_, held)| **held == Item::Workspace(name.clone()))
+				.expect("a kept workspace has an id")
+				.0;
+			out.insert(
+				format!("{owner}/{id}"),
+				Joined {
+					owner: owner.clone(),
+					name: name.clone(),
+					role: *role,
+					views: own_views(&library, &workspace)?,
+					workspace,
+					members: members.clone(),
+				},
+			);
+		}
+	}
+	Ok(out)
 }
 
 pub async fn catalog(headers: &HeaderMap) -> Result<Catalog> {
@@ -458,13 +497,11 @@ pub async fn share(headers: &HeaderMap, item: Item, bands: Vec<tilers::core::Ban
 			bail!("{} has no {} arrangement", item.name(), crate::api::band_name(*band));
 		}
 		tiles.retain(|band, _| bands.contains(band));
-		for layout in tiles.values() {
-			for name in viewed(layout)? {
-				if let Some(view) = library.views.get(&name) {
-					let v = shares.pin(Item::View(name.clone()), Construction::View(view.clone()), BTreeMap::new());
-					carried.insert(name, v);
-				}
-			}
+	}
+	if let Construction::Workspace(workspace) = &construction {
+		for (name, view) in own_views(&library, workspace)? {
+			let v = shares.pin(Item::View(name.clone()), Construction::View(view), BTreeMap::new());
+			carried.insert(name, v);
 		}
 	}
 	let version = shares.pin(item.clone(), construction, carried);
@@ -547,6 +584,92 @@ pub async fn propose(headers: &HeaderMap, item: Item, onto: Onto, message: Strin
 		body,
 	};
 	Ok(client.propose_file(repo, &proposal).await?)
+}
+
+/// What `CHANGES` carries.
+#[derive(Clone)]
+enum Told {
+	Board,
+	/// To these viewers.
+	Library(BTreeSet<String>),
+}
+
+/// `edit`, made by `key`, written to the library it edits: another's, for what is done to their workspace as its member.
+async fn land(key: &str, edit: LibraryEdit) -> Result<()> {
+	let (LibraryEdit::Join(id) | LibraryEdit::Leave(id) | LibraryEdit::Joined { id, .. }) = &edit else {
+		let before = read_library(key)?;
+		let after = edited(key, &before, edit).await?;
+		write_library(key, &after)?;
+		tell(key, key, &before, &after);
+		return Ok(());
+	};
+	let (owner, before, name) = holding(id)?;
+	if owner == key {
+		bail!("{name} is your own");
+	}
+	let mut after = before.clone();
+	let access = after.access.entry(name.clone()).or_default();
+	match edit {
+		LibraryEdit::Join(_) => match (access.members.contains_key(key), access.link) {
+			(true, _) => {}
+			(false, Some(role)) => _ = access.members.insert(key.to_string(), role),
+			(false, None) => bail!("{owner} lets nobody into {name} by its address"),
+		},
+		LibraryEdit::Leave(_) =>
+			if access.members.remove(key).is_none() {
+				bail!("you are no member of {owner}'s {name}");
+			},
+		LibraryEdit::Joined { part, .. } => {
+			match access.members.get(key) {
+				Some(Role::Writer) => {}
+				Some(Role::Reader) => bail!("{owner} lets you watch {name}, not edit it"),
+				None => bail!("you are no member of {owner}'s {name}"),
+			}
+			apply(&mut after, LibraryEdit::Workspace { workspace: name, part }, None)?;
+		}
+		_ => unreachable!("matched above"),
+	}
+	after.access.retain(|_, a| *a != Access::default());
+	write_library(&owner, &after)?;
+	tell(key, &owner, &before, &after);
+	Ok(())
+}
+
+//#[codestyle::skip(swappable-args)]
+/// The library of `owner`, edited by `editor` from `before` to `after`, told to everyone else it shows to.
+fn tell(editor: &str, owner: &str, before: &Library, after: &Library) {
+	let members = |l: &Library| l.access.values().flat_map(|a| a.members.keys().cloned()).collect::<Vec<_>>();
+	let mut whom: BTreeSet<String> = members(before).into_iter().chain(members(after)).chain([owner.to_string()]).collect();
+	whom.remove(editor);
+	if !whom.is_empty() {
+		let _ = CHANGES.send(Told::Library(whom)); // errs only while no board is open: nobody to tell
+	}
+}
+
+/// The owner of `{owner}/{id}`, their library, and the workspace's name there.
+fn holding(at: &str) -> Result<(String, Library, String)> {
+	let (owner, id) = at.split_once('/').ok_or_else(|| eyre!("{at} names nobody's workspace: it is {{owner}}/{{id}}"))?;
+	let library = read_library(plain(owner)?)?;
+	match library.ids.get(id) {
+		Some(Item::Workspace(name)) if library.workspaces.contains_key(name) => {
+			let name = name.clone();
+			Ok((owner.to_string(), library, name))
+		}
+		_ => bail!("{owner} has no workspace {id}: they dropped it, or never had it"),
+	}
+}
+
+/// `library`'s own views `workspace`'s tiles name.
+fn own_views(library: &Library, workspace: &Workspace) -> Result<BTreeMap<String, View>> {
+	let mut out = BTreeMap::new();
+	for layout in workspace.tiles.values() {
+		for name in viewed(layout)? {
+			if let Some(view) = library.views.get(&name) {
+				out.insert(name, view.clone());
+			}
+		}
+	}
+	Ok(out)
 }
 
 async fn pending(link: &Reached<IssueLink>) -> Result<Option<String>> {
@@ -661,7 +784,7 @@ async fn reader() -> Result<()> {
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
 /// What the puller pulls next; never dropped, so its channel never closes.
 static ANNOUNCE: OnceLock<mpsc::UnboundedSender<Pull>> = OnceLock::new();
-static CHANGES: LazyLock<broadcast::Sender<()>> = LazyLock::new(|| broadcast::channel(16).0);
+static CHANGES: LazyLock<broadcast::Sender<Told>> = LazyLock::new(|| broadcast::channel(16).0);
 /// Read once per change rather than once per open board; each is served its reach of it.
 static STORE: Mutex<Option<Arc<Store>>> = Mutex::const_new(None);
 /// The store changed since it was last read ahead.
@@ -785,7 +908,7 @@ async fn webhook(headers: HeaderMap, body: Bytes) -> StatusCode {
 async fn changed() {
 	*STORE.lock().await = None;
 	STALE.notify_one();
-	let _ = CHANGES.send(()); // errs only while no board is open: nobody to tell
+	let _ = CHANGES.send(Told::Board); // errs only while no board is open: nobody to tell
 }
 
 /// How an edit ended, when nothing broke.
@@ -810,11 +933,16 @@ fn viewer(headers: &HeaderMap) -> Result<String> {
 			.to_string(),
 		Viewer::Operator => tedi_task_operations::current_user::get().ok_or_else(|| eyre!("a library belongs to a viewer, and this ungated instance doesn't know its GitHub user"))?,
 	};
-	let plain = key != "team" && !key.is_empty() && !key.starts_with('.') && key.chars().all(|c| c.is_ascii_alphanumeric() || "._@[]-".contains(c));
-	if !plain {
-		bail!("{key:?} is not a viewer this board keeps a library for");
-	}
+	plain(&key)?;
 	Ok(key)
+}
+
+/// `key`, when it is one a library is kept under: a file stem, never a path.
+fn plain(key: &str) -> Result<&str> {
+	match key != "team" && !key.is_empty() && !key.starts_with('.') && key.chars().all(|c| c.is_ascii_alphanumeric() || "._@[]-".contains(c)) {
+		true => Ok(key),
+		false => bail!("{key:?} is not a viewer this board keeps a library for"),
+	}
 }
 
 fn library_file(key: &str) -> PathBuf {
@@ -836,9 +964,9 @@ fn read_library(key: &str) -> Result<Library> {
 	Ok(library)
 }
 
-async fn edited(library: &Library, edit: LibraryEdit) -> Result<Library> {
+async fn edited(key: &str, library: &Library, edit: LibraryEdit) -> Result<Library> {
 	let fetched = match &edit {
-		LibraryEdit::Fork { from, .. } => Some(origin(from).await?),
+		LibraryEdit::Fork { from, .. } => Some(origin(key, from).await?),
 		LibraryEdit::Pull(item) => {
 			let forked = library.forks.iter().find(|f| &f.item == item).ok_or_else(|| eyre!("{item:?} is no fork"))?;
 			Some(latest(item.shelf(), &forked.upstream).await?)
@@ -935,6 +1063,9 @@ fn apply(library: &mut Library, edit: LibraryEdit, fetched: Option<Fetched>) -> 
 					if let Some(at) = library.autosaved.remove(&from) {
 						library.autosaved.insert(to.clone(), at);
 					}
+					if let Some(access) = library.access.remove(&from) {
+						library.access.insert(to.clone(), access);
+					}
 					for name in library.recent.iter_mut().filter(|n| **n == from) {
 						*name = to.clone();
 					}
@@ -971,6 +1102,7 @@ fn apply(library: &mut Library, edit: LibraryEdit, fetched: Option<Fetched>) -> 
 						library.workspace = None;
 					}
 					library.autosaved.remove(&name);
+					library.access.remove(&name);
 					library.recent.retain(|n| *n != name);
 				}
 				Shelf::Scopes => {}
@@ -1010,6 +1142,7 @@ fn apply(library: &mut Library, edit: LibraryEdit, fetched: Option<Fetched>) -> 
 			let shelf = match &from {
 				Origin::Team(item) => item.shelf(),
 				Origin::Link(link) => link.item.shelf(),
+				Origin::Joined(_) => Shelf::Workspaces,
 			};
 			let item = Item::new(shelf, named(name.clone())?);
 			if shelf == Shelf::Scopes {
@@ -1028,7 +1161,7 @@ fn apply(library: &mut Library, edit: LibraryEdit, fetched: Option<Fetched>) -> 
 					upstream: Upstream {
 						owner: upstream.owner.clone(),
 						name: view,
-						version: Some(version),
+						version,
 						ahead: 0,
 					},
 				});
@@ -1043,6 +1176,22 @@ fn apply(library: &mut Library, edit: LibraryEdit, fetched: Option<Fetched>) -> 
 			put(library, &item, construction);
 			library.forks.push(Forked { item, upstream });
 		}
+		LibraryEdit::Access { workspace, link } => {
+			if !library.workspaces.contains_key(&workspace) {
+				bail!("{workspace} is no workspace of yours to share");
+			}
+			library.access.entry(workspace).or_default().link = link;
+			library.access.retain(|_, a| *a != Access::default());
+		}
+		LibraryEdit::Member { workspace, viewer, role } => {
+			let members = &mut library.access.get_mut(&workspace).ok_or_else(|| eyre!("{workspace} is shared with nobody"))?.members;
+			match role {
+				Some(role) => *members.get_mut(&viewer).ok_or_else(|| eyre!("{viewer} is no member of {workspace}"))? = role,
+				None => _ = members.remove(&viewer).ok_or_else(|| eyre!("{viewer} is no member of {workspace}"))?,
+			}
+			library.access.retain(|_, a| *a != Access::default());
+		}
+		LibraryEdit::Join(_) | LibraryEdit::Leave(_) | LibraryEdit::Joined { .. } => unreachable!("landed on its owner's library"),
 		LibraryEdit::Pull(item) => {
 			let Fetched { construction, upstream, .. } = fetched.expect("fetched for a pull");
 			let forked = library.forks.iter_mut().find(|f| f.item == item).expect("found before fetching");
@@ -1353,10 +1502,12 @@ fn write_library(key: &str, library: &Library) -> Result<()> {
 struct Fetched {
 	construction: Construction,
 	upstream: Upstream,
-	carried: BTreeMap<String, (u32, View)>,
+	/// By name, at their version: none when their source numbers none.
+	carried: BTreeMap<String, (Option<u32>, View)>,
 }
 
-async fn origin(from: &Origin) -> Result<Fetched> {
+/// `from`, as `key` may fork it.
+async fn origin(key: &str, from: &Origin) -> Result<Fetched> {
 	match from {
 		Origin::Team(item) => {
 			let running = team_items(settings()).remove(item).ok_or_else(|| eyre!("the team has no {}", item.name()))?;
@@ -1384,7 +1535,24 @@ async fn origin(from: &Origin) -> Result<Fetched> {
 					ahead: 0,
 				},
 				construction: shared.construction,
-				carried: shared.carried,
+				carried: shared.carried.into_iter().map(|(name, (v, view))| (name, (Some(v), view))).collect(),
+			})
+		}
+		Origin::Joined(id) => {
+			let (owner, library, name) = holding(id)?;
+			if !library.access.get(&name).is_some_and(|a| a.members.contains_key(key)) {
+				bail!("you are no member of {owner}'s {name}");
+			}
+			let workspace = library.workspaces.get(&name).expect("found by its id").clone();
+			Ok(Fetched {
+				carried: own_views(&library, &workspace)?.into_iter().map(|(n, v)| (n, (None, v))).collect(),
+				construction: Construction::Workspace(workspace),
+				upstream: Upstream {
+					owner: Owner::Viewer(owner),
+					name,
+					version: None,
+					ahead: 0,
+				},
 			})
 		}
 	}

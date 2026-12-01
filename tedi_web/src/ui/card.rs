@@ -315,6 +315,23 @@ pub(super) fn Avatar(login: String) -> Element {
 	}
 }
 
+/// Everyone on something, overlapping as a stack: the first three, then how many more.
+#[component]
+pub(super) fn Faces(logins: Vec<String>) -> Element {
+	let more = logins.len().saturating_sub(3);
+	let all = logins.join(", ");
+	rsx! {
+		span { class: "flex shrink-0 items-center -space-x-1", title: "{all}",
+			for login in logins.iter().take(3) {
+				span { key: "{login}", class: "flex rounded-full ring-1 ring-card", Avatar { login: login.clone() } }
+			}
+			if more > 0 {
+				span { class: "flex size-4 items-center justify-center rounded-full bg-secondary text-[8px] text-ink-soft ring-1 ring-card", "+{more}" }
+			}
+		}
+	}
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Axis {
 	Type,

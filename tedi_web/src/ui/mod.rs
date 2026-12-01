@@ -45,7 +45,7 @@ use tilers::dioxus::{
 	model::{packed::GridState, serial},
 };
 
-use crate::api::{self, Arrangement, Item, Lens, Library, LibraryEdit, Setup, View, ViewPart, Workspace, WorkspacePart};
+use crate::api::{self, Arrangement, Item, Joined, Lens, Library, LibraryEdit, Role, Setup, Tick, View, ViewPart, Workspace, WorkspacePart};
 
 const HELP: [(&str, &str); 7] = [
 	("⌘K", "jump to a view, scope, sprint or issue"),
@@ -94,6 +94,8 @@ struct Ctx {
 	wire: Signal<Rc<futures::lock::Mutex<()>>>,
 	/// The workspace this tab shows, by id.
 	workspace: Signal<Option<String>>,
+	/// Others' workspaces the viewer is a member of, by id, as last read; a reader's own edits of one over it.
+	joined: Signal<BTreeMap<String, Joined>>,
 	/// What every tile runs: the open workspace's. None: none is open.
 	lens: Memo<Option<Lens>>,
 	/// The server's, as last read.
@@ -216,6 +218,10 @@ impl Ctx {
 					.collect::<Vec<_>>(),
 			);
 		}
+		if let Some((_, joined)) = self.open_joined() {
+			let theirs: Vec<View> = joined.views.into_values().filter(|v| !views.iter().any(|w| w.name == v.name)).collect();
+			views.extend(theirs);
+		}
 		views
 	}
 
@@ -227,7 +233,8 @@ impl Ctx {
 				Some(view) => view,
 				None => {
 					let viewing = self.viewing.read();
-					return viewing.as_ref().and_then(|s| s.carried.get(name)).map(|(_, v)| v.clone());
+					let carried = viewing.as_ref().and_then(|s| s.carried.get(name)).map(|(_, v)| v.clone());
+					return carried.or_else(|| self.open_joined()?.1.views.remove(name));
 				}
 			}
 		};
@@ -271,6 +278,36 @@ impl Ctx {
 
 	fn workspace_named(&self, name: &str) -> Option<Workspace> {
 		workspace_named(&self.setup.read(), &self.library.read(), &self.unsaved.read(), name)
+	}
+
+	/// The open workspace when it is another's, by id, as last edited.
+	fn open_joined(&self) -> Option<(String, Joined)> {
+		let id = self.workspace.read().clone()?;
+		let joined = joined_now(&self.joined.read(), &self.unsaved.read(), &id)?;
+		Some((id, joined))
+	}
+
+	/// The open workspace's tiles, as last edited.
+	fn open_tiles(&self) -> Option<Arrangement> {
+		match self.open_joined() {
+			Some((_, joined)) => Some(joined.workspace.tiles),
+			None => Some(self.workspace_named(&self.open_workspace()?)?.tiles),
+		}
+	}
+
+	/// The open workspace's edit setting `part`; none where it is no edit of the viewer's to send.
+	fn lens_edit(&self, part: WorkspacePart) -> Option<LibraryEdit> {
+		if self.viewing.peek().is_some() {
+			return None;
+		}
+		match self.open_joined() {
+			Some((id, Joined { role: Role::Writer, .. })) => Some(LibraryEdit::Joined { id, part }),
+			Some((_, Joined { role: Role::Reader, .. })) => None,
+			None => Some(LibraryEdit::Workspace {
+				workspace: self.open_workspace()?,
+				part,
+			}),
+		}
 	}
 
 	/// What a card can show.
@@ -317,15 +354,26 @@ impl Ctx {
 				other => panic!("only a workspace takes the dock: {other:?}"),
 			};
 		}
-		match self.open_workspace() {
-			Some(workspace) => self.settle(LibraryEdit::Workspace { workspace, part }),
+		if let Some((id, Joined { role: Role::Reader, .. })) = self.open_joined() {
+			let mut joined = self.joined;
+			return joined.write().get_mut(&id).expect("open").workspace.set(part); // theirs to see alone
+		}
+		match self.lens_edit(part) {
+			Some(edit) => self.settle(edit),
 			None => self.none_open(),
 		}
 	}
 
 	/// What `lens` is, or is about to be: a memo peeked at may be a change behind.
 	fn lens_now(&self) -> Option<Lens> {
-		lens(&self.setup.peek(), &self.library.peek(), &self.unsaved.peek(), &self.workspace.peek(), &self.viewing.peek())
+		lens(
+			&self.setup.peek(),
+			&self.library.peek(),
+			&self.joined.peek(),
+			&self.unsaved.peek(),
+			&self.workspace.peek(),
+			&self.viewing.peek(),
+		)
 	}
 
 	fn none_open(&self) {
@@ -358,12 +406,7 @@ impl Ctx {
 			return;
 		}
 		self.edit_lens(WorkspacePart::Scope(scope));
-		let kept = self.viewing.peek().is_none().then(|| self.open_workspace()).flatten();
-		let undo = kept.map(|workspace| {
-			let back = LibraryEdit::Workspace {
-				workspace,
-				part: WorkspacePart::Scope(was),
-			};
+		let undo = self.lens_edit(WorkspacePart::Scope(was)).map(|back| {
 			// what it is picked from leaves the screen before its note does
 			Runtime::current().in_scope(ScopeId::ROOT, || Callback::new(move |()| self.settle(back.clone())))
 		});
@@ -672,18 +715,16 @@ impl Ctx {
 	}
 
 	async fn send_edit(self, edit: LibraryEdit) -> bool {
-		match api::edit_library(edit).await {
+		match api::edit_library(edit.clone()).await {
 			Ok(library) => {
-				let mut l = self.library;
+				let (mut l, mut joined) = (self.library, self.joined);
 				l.set(Some(library));
-				if self.workspace.peek().is_some() && self.open_workspace().is_none() {
-					let (mut workspace, mut seen) = (self.workspace, self.seen);
-					workspace.set(None); // dropped
-					seen.set(None);
-					if let Some(mut api) = *self.api.peek() {
-						api.reset();
-					}
+				if let LibraryEdit::Joined { id, part } = edit
+					&& let Some(held) = joined.write().get_mut(&id)
+				{
+					held.workspace.set(part); // as it landed: the server tells everyone on it but whoever made it
 				}
+				self.close_gone();
 				true
 			}
 			Err(e) => {
@@ -693,13 +734,54 @@ impl Ctx {
 		}
 	}
 
+	/// The open workspace off the dock once it is gone: dropped, or left.
+	fn close_gone(self) {
+		if self.workspace.peek().is_some() && self.open_workspace().is_none() && self.open_joined().is_none() {
+			let (mut workspace, mut seen) = (self.workspace, self.seen);
+			workspace.set(None);
+			seen.set(None);
+			if let Some(mut api) = *self.api.peek() {
+				api.reset();
+			}
+		}
+	}
+
 	/// What the viewer did to the dock's tiles, to the workspace it was done in.
 	fn keep_tiles(self, (band, layout): (Band, String)) {
-		let workspace = self.open_workspace().expect("a dock is kept only while a workspace is open");
-		self.settle(LibraryEdit::Workspace {
-			workspace,
-			part: WorkspacePart::Tiles { band, layout },
-		});
+		let edit = self.lens_edit(WorkspacePart::Tiles { band, layout });
+		self.settle(edit.expect("a dock is kept only while a workspace the viewer may edit is open"));
+	}
+
+	/// The library and what the viewer joined, as another left them; the open workspace's tiles laid out
+	/// anew where they moved.
+	async fn reread(self) {
+		let band = (*self.api.peek()).map(|a| a.band());
+		let was = self.open_tiles().and_then(|t| t.get(&band?).cloned());
+		match futures::join!(api::library(), api::joined()) {
+			(Ok(library), Ok(joined)) => {
+				let (mut l, mut j) = (self.library, self.joined);
+				l.set(Some(library));
+				j.set(joined);
+			}
+			(Err(e), _) | (_, Err(e)) => return self.say("library", toast::Tone::Error, format!("your library: {e}"), None),
+		}
+		self.close_gone();
+		let now = self.open_tiles();
+		if let (Some(api), Some(tiles)) = (*self.api.peek(), now)
+			&& self.viewing.peek().is_none()
+			&& tiles.get(&api.band()) != was.as_ref()
+		{
+			self.lay_out(api, Some(tiles));
+			self.unkept();
+		}
+	}
+
+	/// What the dock shows, not the viewer's to keep when the open workspace is one they only watch.
+	fn unkept(self) {
+		if let Some((_, Joined { role: Role::Reader, .. })) = self.open_joined() {
+			let mut seen = self.seen;
+			seen.set(None);
+		}
 	}
 
 	/// The open workspace's tiles onto the dock: the one the address names, else the one last selected.
@@ -713,11 +795,13 @@ impl Ctx {
 		let (mut landing, mut workspace) = (self.landing, self.workspace);
 		let to = self.at.peek().clone();
 		if *landing.peek() {
-			let named = to.workspace().filter(|id| matches!(self.named(id), Some(Item::Workspace(_))));
+			let named = to
+				.workspace()
+				.filter(|id| matches!(self.named(id), Some(Item::Workspace(_))) || self.joined.peek().contains_key(id));
 			workspace.set(named.or_else(|| library.workspace.and_then(|name| self.id_of(&Item::Workspace(name)))));
 		}
-		let open = self.open_workspace().and_then(|name| self.workspace_named(&name));
-		self.lay_out(api, open.map(|w| w.tiles));
+		self.lay_out(api, self.open_tiles());
+		self.unkept();
 		if landing.take() {
 			if to != route::Address::default() {
 				spawn_forever(self.reach(to));
@@ -770,18 +854,30 @@ impl Ctx {
 		}
 	}
 
-	/// Workspace `name` in place of the one open.
-	async fn switch(self, name: &str) {
+	/// Workspace `id`, the viewer's, the team's or one they joined, in place of the one open.
+	async fn switch(self, id: &str) {
 		let api = (*self.api.peek()).expect("a band is entered before a workspace can be switched to");
 		notice(api, self.seen, |made| self.keep_tiles(made)); // before the dock is another's
 		let (mut viewing, mut workspace) = (self.viewing, self.workspace);
 		viewing.set(None);
-		workspace.set(Some(self.id_of(&Item::Workspace(name.to_string())).expect("offered from the library or the team's")));
-		let Workspace { tiles, .. } = self.workspace_named(name).expect("it has an id");
-		self.lay_out(api, Some(tiles));
-		if self.library.peek().as_ref().expect("read above").workspace.as_deref() != Some(name) {
-			self.keep(LibraryEdit::Open(name.to_string())).await;
+		workspace.set(Some(id.to_string()));
+		self.lay_out(api, Some(self.open_tiles().expect("offered from the library, the team's or those joined")));
+		self.unkept();
+		let Some(name) = self.open_workspace() else {
+			return; // another's: their library selects nothing of this one's
+		};
+		if self.library.peek().as_ref().expect("read above").workspace.as_deref() != Some(&name) {
+			self.keep(LibraryEdit::Open(name)).await;
 		}
+	}
+
+	/// Another's workspace `id` joined as its address lets one in: whether it was.
+	async fn join(self, id: &str) -> bool {
+		if !self.keep(LibraryEdit::Join(id.to_string())).await {
+			return false;
+		}
+		self.reread().await;
+		self.joined.peek().contains_key(id)
 	}
 
 	async fn new_workspace(self) {
@@ -821,7 +917,8 @@ fn leaving(unsaved: &[Unsaved]) -> String {
 fn supersedes(edit: &LibraryEdit, held: &LibraryEdit) -> bool {
 	use std::mem::discriminant;
 	match (edit, held) {
-		(LibraryEdit::Workspace { workspace, part }, LibraryEdit::Workspace { workspace: w, part: p }) =>
+		(LibraryEdit::Workspace { workspace, part }, LibraryEdit::Workspace { workspace: w, part: p })
+		| (LibraryEdit::Joined { id: workspace, part }, LibraryEdit::Joined { id: w, part: p }) =>
 			workspace == w
 				&& match (part, p) {
 					(WorkspacePart::Tiles { band, .. }, WorkspacePart::Tiles { band: b, .. }) => band == b,
@@ -835,6 +932,18 @@ fn supersedes(edit: &LibraryEdit, held: &LibraryEdit) -> bool {
 				},
 		_ => false,
 	}
+}
+
+/// Another's workspace `id` with what of it the viewer edited and the server may not hold yet.
+fn joined_now(joined: &BTreeMap<String, Joined>, unsaved: &[Unsaved], id: &str) -> Option<Joined> {
+	let mut held = joined.get(id)?.clone();
+	for edit in unsaved {
+		match &edit.edit {
+			LibraryEdit::Joined { id: edited, part } if edited == id => held.workspace.set(part.clone()),
+			_ => {}
+		}
+	}
+	Some(held)
 }
 
 /// The workspace `name` as last edited.
@@ -997,7 +1106,7 @@ fn Shell() -> Element {
 		Runtime::current().in_scope(ScopeId::ROOT, || {
 			let (stored, pending) = (Signal::new(Board::default()), Signal::new(Vec::new()));
 			let (setup, library, unsaved) = (Signal::new(None), Signal::new(None), Signal::new(Vec::new()));
-			let (workspace, viewing) = (Signal::new(None), Signal::new(None));
+			let (workspace, viewing, joined) = (Signal::new(None), Signal::new(None), Signal::new(BTreeMap::new()));
 			let board = Memo::new(move || sync::shown(&stored.read(), &pending.read()));
 			Ctx {
 				setup,
@@ -1006,7 +1115,8 @@ fn Shell() -> Element {
 				saving: Signal::new(None),
 				wire: Signal::new(Rc::default()),
 				workspace,
-				lens: Memo::new(move || lens(&setup.read(), &library.read(), &unsaved.read(), &workspace.read(), &viewing.read())),
+				joined,
+				lens: Memo::new(move || lens(&setup.read(), &library.read(), &joined.read(), &unsaved.read(), &workspace.read(), &viewing.read())),
 				stored,
 				pending,
 				made: Signal::new(HashMap::new()),
@@ -1080,7 +1190,7 @@ fn Shell() -> Element {
 			false => "window.onbeforeunload = null",
 		});
 	});
-	let kept = use_callback(move |band| ctx.open_workspace().and_then(|name| ctx.workspace_named(&name)?.tiles.remove(&band)));
+	let kept = use_callback(move |band| ctx.open_tiles()?.remove(&band));
 	use_kept(ctx.api, ctx.seen, kept, use_callback(move |made| ctx.keep_tiles(made)));
 	use_hook(started);
 	rsx! {
@@ -1125,7 +1235,8 @@ fn Shell() -> Element {
 	}
 }
 
-fn lens(setup: &Option<Setup>, library: &Option<Library>, unsaved: &[Unsaved], workspace: &Option<String>, viewing: &Option<api::Shared>) -> Option<Lens> {
+//#[codestyle::skip(swappable-args)]
+fn lens(setup: &Option<Setup>, library: &Option<Library>, joined: &BTreeMap<String, Joined>, unsaved: &[Unsaved], workspace: &Option<String>, viewing: &Option<api::Shared>) -> Option<Lens> {
 	if let Some(shared) = viewing {
 		let api::Construction::Workspace(shared) = &shared.construction else {
 			panic!("only a workspace takes the dock: {:?}", shared.link)
@@ -1133,6 +1244,9 @@ fn lens(setup: &Option<Setup>, library: &Option<Library>, unsaved: &[Unsaved], w
 		return Some(shared.lens.clone());
 	}
 	let id = workspace.as_ref()?;
+	if let Some(held) = joined_now(joined, unsaved, id) {
+		return Some(held.workspace.lens);
+	}
 	match library.as_ref()?.ids.get(id).or_else(|| setup.as_ref()?.ids.get(id))? {
 		Item::Workspace(name) => Some(workspace_named(setup, library, unsaved, name)?.lens),
 		other => panic!("only a workspace is open: {other:?}"),
@@ -1145,18 +1259,19 @@ fn Live() -> Element {
 	let ctx = use_context::<Ctx>();
 	use_future(move || async move {
 		let mut failure = ctx.failure;
-		match futures::join!(api::setup(), api::library()) {
-			(Ok(setup), Ok(library)) => {
-				let (mut s, mut l) = (ctx.setup, ctx.library);
+		match futures::join!(api::setup(), api::library(), api::joined()) {
+			(Ok(setup), Ok(library), Ok(joined)) => {
+				let (mut s, mut l, mut j) = (ctx.setup, ctx.library, ctx.joined);
 				s.set(Some(setup));
 				l.set(Some(library));
+				j.set(joined);
 				gloo_timers::future::sleep(std::time::Duration::ZERO).await; // the shelves show before the tiles are drawn
 				if let Some(api) = *ctx.api.peek() {
 					ctx.arrange(api);
 				}
 			}
-			(Err(e), _) => return failure.set(Some(format!("setup: {e}"))),
-			(_, Err(e)) => return failure.set(Some(format!("your library: {e}"))),
+			(Err(e), ..) => return failure.set(Some(format!("setup: {e}"))),
+			(_, Err(e), _) | (.., Err(e)) => return failure.set(Some(format!("your library: {e}"))),
 		}
 		gloo_timers::future::sleep(std::time::Duration::ZERO).await; // the tiles say what they show as they mount
 		loop {
@@ -1165,7 +1280,8 @@ fn Live() -> Element {
 					reload(ctx).await;
 					while let Some(tick) = ticks.next().await {
 						match tick {
-							Ok(()) => reload(ctx).await,
+							Ok(Tick::Board) => reload(ctx).await,
+							Ok(Tick::Library) => ctx.reread().await,
 							Err(e) => ctx.say("live", toast::Tone::Error, format!("live updates: {e}"), None),
 						}
 					}

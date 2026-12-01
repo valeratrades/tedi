@@ -26,6 +26,8 @@ pub type Tints = BTreeMap<String, Tint>;
 pub struct Setup {
 	/// The viewer, on GitHub: their keys' login, or whoever runs an ungated instance. `None`: no key says.
 	pub me: Option<String>,
+	/// The viewer, as their library is kept: what the gate names them, or the instance's GitHub user ungated.
+	pub viewer: String,
 	/// Each viewer brings their own keys and scopes; an ungated instance is its operator's alone.
 	pub accounts: bool,
 	/// What a card sits in, by name: their buckets are a state grouping's columns.
@@ -166,6 +168,9 @@ pub struct Library {
 	/// Links opened, the latest first: shared with this viewer.
 	#[serde(default)]
 	pub received: Vec<ShareLink>,
+	/// Who each of the viewer's own workspaces is shared with, where it is.
+	#[serde(default)]
+	pub access: BTreeMap<String, Access>,
 }
 impl Library {
 	/// `name` as last edited: the viewer's own, or the team's.
@@ -218,6 +223,7 @@ impl Default for Library {
 			recent: Vec::new(),
 			autosaved: BTreeMap::new(),
 			received: Vec::new(),
+			access: BTreeMap::new(),
 		}
 	}
 }
@@ -228,6 +234,45 @@ pub struct Drafts {
 	pub views: BTreeMap<String, View>,
 	/// The team's: the viewer's own are written as they are edited.
 	pub workspaces: BTreeMap<String, Workspace>,
+}
+
+/// What a member of another's workspace may do to it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, strum::EnumIter)]
+pub enum Role {
+	/// Watches it; their own edits of it stay on their screen.
+	Reader,
+	Writer,
+}
+
+/// Who one of a viewer's own workspaces is shared with: one workspace, live for all of them.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Access {
+	/// What opening its address makes whoever isn't a member yet; none: it lets nobody in.
+	pub link: Option<Role>,
+	/// By viewer.
+	pub members: BTreeMap<String, Role>,
+}
+
+/// Another viewer's workspace this one is a member of, as its owner keeps it; by `{owner}/{id}`, ids being each library's own.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Joined {
+	pub owner: String,
+	pub name: String,
+	pub role: Role,
+	pub workspace: Workspace,
+	/// The owner's own views its tiles name.
+	pub views: BTreeMap<String, View>,
+	/// Everyone on it but its owner.
+	pub members: BTreeMap<String, Role>,
+}
+
+/// What `changes` tells an open board.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub enum Tick {
+	/// The store may have changed.
+	Board,
+	/// Another changed the viewer's library, or a workspace they are a member of.
+	Library,
 }
 
 /// Notion's palette.
@@ -434,6 +479,8 @@ pub enum Origin {
 	/// As the team's config holds it now.
 	Team(Item),
 	Link(ShareLink),
+	/// A workspace the viewer is a member of, by `{owner}/{id}`, as its owner keeps it now.
+	Joined(String),
 }
 
 /// Where a proposal lands in the team's config.
@@ -655,6 +702,25 @@ pub enum LibraryEdit {
 	},
 	/// A fork made its upstream's latest again; refused while it is ahead.
 	Pull(Item),
+	/// What opening the viewer's own workspace's address makes whoever isn't a member of it yet.
+	Access {
+		workspace: String,
+		link: Option<Role>,
+	},
+	/// A member of the viewer's own workspace made `role`; none: no longer one.
+	Member {
+		workspace: String,
+		viewer: String,
+		role: Option<Role>,
+	},
+	/// Another's workspace, by `{owner}/{id}`, joined as its address lets one in.
+	Join(String),
+	Leave(String),
+	/// A part of another's workspace, by `{owner}/{id}`, set as its writer.
+	Joined {
+		id: String,
+		part: WorkspacePart,
+	},
 }
 
 /// What a viewer brings: keys to GitHub, and the scopes of it they want stored.
@@ -740,10 +806,11 @@ pub async fn refresh() -> Result<(), ServerFnError> {
 	crate::server::refresh(&headers).map_err(failed)
 }
 
-/// Fires whenever the store may have changed: an edit, a webhook's pull, the periodic pull, a refresh.
-#[get("/api/changes")]
-pub async fn changes() -> Result<ServerEvents<()>, ServerFnError> {
-	Ok(crate::server::changes())
+/// Fires whenever the store may have changed (an edit, a webhook's pull, the periodic pull, a refresh), and
+/// whenever another changes what of the libraries the viewer sees.
+#[get("/api/changes", headers: HeaderMap)]
+pub async fn changes() -> Result<ServerEvents<Tick>, ServerFnError> {
+	crate::server::changes(&headers).map_err(failed)
 }
 
 #[post("/api/edit", headers: HeaderMap)]
@@ -819,6 +886,12 @@ pub async fn edit_library(edit: LibraryEdit) -> Result<Library, ServerFnError> {
 #[post("/api/library/left", headers: HeaderMap)]
 pub async fn leave_library(edits: Vec<LibraryEdit>) -> Result<(), ServerFnError> {
 	crate::server::leave_library(&headers, edits).await.map_err(failed)
+}
+
+/// Others' workspaces the requesting viewer is a member of, by `{owner}/{id}`.
+#[get("/api/joined", headers: HeaderMap)]
+pub async fn joined() -> Result<BTreeMap<String, Joined>, ServerFnError> {
+	crate::server::joined(&headers).await.map_err(failed)
 }
 
 #[get("/api/catalog", headers: HeaderMap)]

@@ -671,6 +671,74 @@ fn a_past_commit_with_what_a_view_no_longer_holds_still_reads_as_a_version() {
 	assert_eq!(triage["version"], 2);
 }
 
+fn joined(port: u16, user: Option<&str>) -> serde_json::Value {
+	let (status, body) = call(port, "GET", "/api/joined", user, None);
+	assert_eq!(status, 200, "{body}");
+	serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn a_shared_workspace_is_one_its_writers_edit_and_its_readers_watch() {
+	let ctx = TestContext::build();
+	let (_server, port) = serve(&ctx, BOARD, &["--viewer-header", "X-Auth-User"]);
+	let (alice, bob, carol) = (Some("alice"), Some("bob"), Some("carol"));
+	let desk = r#"{"version":2,"grid":{"cells":[{"group":{"id":0,"tabs":["view:Mine"],"active":0},"x":0,"y":0,"w":48,"h":24,"desired_w":null,"desired_x":null,"desired_h":null,"rank":0}],"state":"Settled","next_group_id":1}}"#;
+	let mine = view("Mine", &["done"]);
+	assert_eq!(edit(port, alice, keep_view(mine.clone())).0, 200);
+	assert_eq!(edit(port, alice, keep_workspace("desk", "Xl", desk)).0, 200);
+	let at = format!("alice/{}", id(&library(port, alice), serde_json::json!({ "Workspace": "desk" })));
+	let join = serde_json::json!({ "Join": at });
+	let search = |to: &str| serde_json::json!({ "Joined": { "id": at, "part": { "Search": to } } });
+	let access = |link: &str| serde_json::json!({ "Access": { "workspace": "desk", "link": link } });
+
+	assert_ne!(edit(port, bob, join.clone()).0, 200, "its address lets nobody in until its owner says so");
+	assert_eq!(edit(port, alice, access("Writer")).0, 200);
+	assert_eq!(edit(port, bob, join.clone()).0, 200);
+	assert_eq!(edit(port, alice, access("Reader")).0, 200);
+	assert_eq!(edit(port, carol, join.clone()).0, 200);
+	assert_eq!(edit(port, bob, join.clone()).0, 200, "joining again changes nothing");
+	assert_ne!(edit(port, alice, join.clone()).0, 200, "its owner is no member of their own");
+	assert_ne!(edit(port, bob, serde_json::json!({ "Join": "../alice/x" })).0, 200, "an owner that isn't a plain name");
+	assert_eq!(
+		library(port, alice)["access"]["desk"],
+		serde_json::json!({ "link": "Reader", "members": { "bob": "Writer", "carol": "Reader" } }),
+		"each as its address made them when they joined"
+	);
+
+	let held = joined(port, bob);
+	assert_eq!(held[&at]["owner"], "alice");
+	assert_eq!(held[&at]["name"], "desk");
+	assert_eq!(held[&at]["role"], "Writer");
+	assert_eq!(held[&at]["workspace"], library(port, alice)["workspaces"]["desk"]);
+	assert_eq!(held[&at]["views"], serde_json::json!({ "Mine": mine }), "the owner's own views its tiles name");
+	assert_eq!(held[&at]["members"], serde_json::json!({ "bob": "Writer", "carol": "Reader" }));
+	assert_eq!(joined(port, carol)[&at]["role"], "Reader");
+	assert_eq!(joined(port, alice), serde_json::json!({}));
+
+	assert_eq!(edit(port, bob, search("is:open")).0, 200);
+	assert_eq!(library(port, alice)["workspaces"]["desk"]["lens"]["search"], "is:open", "a writer edits the owner's own");
+	assert_ne!(edit(port, carol, search("is:closed")).0, 200, "a reader edits nothing of it");
+	assert_eq!(library(port, alice)["workspaces"]["desk"]["lens"]["search"], "is:open");
+
+	let rename = serde_json::json!({ "Rename": { "shelf": "Workspaces", "from": "desk", "to": "studio" } });
+	assert_eq!(edit(port, alice, rename).0, 200);
+	assert_eq!(joined(port, bob)[&at]["name"], "studio", "members follow a rename");
+	assert_eq!(edit(port, bob, search("is:closed")).0, 200);
+	assert_eq!(library(port, alice)["workspaces"]["studio"]["lens"]["search"], "is:closed");
+
+	let remove = serde_json::json!({ "Member": { "workspace": "studio", "viewer": "carol", "role": null } });
+	assert_eq!(edit(port, alice, remove).0, 200);
+	assert_eq!(joined(port, carol), serde_json::json!({}));
+	assert_eq!(edit(port, bob, serde_json::json!({ "Leave": at })).0, 200);
+	assert_eq!(joined(port, bob), serde_json::json!({}));
+	assert_ne!(edit(port, bob, search("is:open")).0, 200, "one who left edits nothing of it");
+	assert_eq!(library(port, alice)["access"]["studio"]["members"], serde_json::json!({}));
+
+	assert_eq!(edit(port, bob, join).0, 200, "its address still lets one in");
+	assert_eq!(edit(port, alice, serde_json::json!({ "Drop": { "shelf": "Workspaces", "name": "studio" } })).0, 200);
+	assert_eq!(joined(port, bob), serde_json::json!({}), "a dropped workspace leaves its members with nothing");
+}
+
 #[test]
 fn a_share_link_pins_what_was_shared() {
 	let ctx = TestContext::build();
