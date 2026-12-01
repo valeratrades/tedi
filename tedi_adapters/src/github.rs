@@ -301,6 +301,11 @@ impl GithubError {
 		}
 	}
 
+	/// The credential is refused: revoked, or past its end.
+	pub fn is_unauthorized(&self) -> bool {
+		matches!(self, GithubError::Api { status, .. } if *status == reqwest::StatusCode::UNAUTHORIZED)
+	}
+
 	/// Nothing more is answered until the budget's window is over.
 	pub fn is_rate_limited(&self) -> bool {
 		use reqwest::StatusCode;

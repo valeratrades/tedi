@@ -60,7 +60,20 @@ pub async fn web_command(settings: &LiveSettings, args: WebArgs, mode: SyncMode,
 						.into(),
 				),
 			},
-			(Some(_), false) => bail!("a gated board acts through each viewer's connection, and no `concierge` holds them"),
+			(Some(name), false) => {
+				let crate::config::Concierge {
+					endpoint,
+					client_id,
+					client_secret,
+					account_page,
+				} = config
+					.concierge
+					.ok_or_else(|| color_eyre::eyre::eyre!("a gated board acts through each viewer's GitHub connection, and no `concierge` holds them"))?;
+				tedi_web::Viewer::Header {
+					name,
+					connections: tedi_web::Connections::concierge(endpoint, client_id, client_secret, account_page)?,
+				}
+			}
 			(None, _) => tedi_web::Viewer::Operator,
 		},
 	})

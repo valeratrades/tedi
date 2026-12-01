@@ -26,7 +26,7 @@ use crate::api::{self, Outcome, Stored};
 pub async fn account(headers: &HeaderMap) -> Result<api::Account> {
 	let key = gated(headers)?;
 	let connections = connections()?;
-	let connected = connections.of(&key).await?;
+	let connected = connections.of(&key, false).await?;
 	let account = read(&key)?.unwrap_or_default(); // not pulled yet: it reaches nothing of its own
 	Ok(api::Account {
 		login: connected.as_ref().ok().map(|c| c.login.clone()),
@@ -57,7 +57,7 @@ impl Caller {
 			Viewer::Operator => return Ok(Self { reach: Reach::All, actor: None }),
 			Viewer::Header { connections, .. } => connections,
 		};
-		let connected = match connections.of(&key).await? {
+		let connected = match connections.of(&key, false).await? {
 			Ok(connected) => connected,
 			Err(_) => {
 				return Ok(Self {
@@ -66,15 +66,7 @@ impl Caller {
 				});
 			}
 		};
-		let account = match read(&key)? {
-			Some(account) => account,
-			None => {
-				let _held = ACCOUNTS.lock().await;
-				write(&key, &Account::default())?;
-				super::announce(super::Pull::Account(key)); // first seen connected: what it reaches is pulled
-				Account::default()
-			}
-		};
+		let account = seen(&key).await?;
 		Ok(Self {
 			reach: account.reach(),
 			actor: Some(account.actor(&connected)?),
@@ -119,12 +111,31 @@ struct Scoped {
 }
 
 /// The owners `key`'s connection reaches, each pulled as them; of those, only the one holding `only` when that is given.
+/// `key`'s account, kept from its first sight connected: what it reaches is pulled then.
+pub(super) async fn seen(key: &str) -> Result<Account> {
+	let _held = ACCOUNTS.lock().await;
+	if let Some(account) = read(key)? {
+		return Ok(account);
+	}
+	write(key, &Account::default())?;
+	super::announce(super::Pull::Account(key.to_string()));
+	Ok(Account::default())
+}
+
 pub(super) async fn pull(key: &str, only: Option<&str>) -> Result<()> {
-	let connected = connections()?.of(key).await?;
-	let owners = match &connected {
-		Ok(c) => Some(github::client::get()?.installations_of(&c.token).await),
-		Err(_) => None,
+	let connections = connections()?;
+	let installations = async |connected: &Result<Connected, _>| match connected {
+		Ok(c) => Ok(Some(github::client::get()?.installations_of(&c.token).await)),
+		Err(_) => Result::<_>::Ok(None),
 	};
+	let mut connected = connections.of(key, false).await?;
+	let mut owners = installations(&connected).await?;
+	if let Some(Err(e)) = &owners
+		&& e.is_unauthorized()
+	{
+		connected = connections.of(key, true).await?; // GitHub refused the token held: concierge learns why now
+		owners = installations(&connected).await?;
+	}
 	let scopes: Vec<String> = {
 		let _held = ACCOUNTS.lock().await;
 		let mut account = read(key)?.unwrap_or_default(); // dropped meanwhile: kept anew, as its connection says

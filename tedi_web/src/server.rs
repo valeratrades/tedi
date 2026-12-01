@@ -129,7 +129,13 @@ pub async fn serve(mut config: Settings) -> Result<()> {
 	let mut serving = tokio::task::JoinSet::new(); // a pull's git processes hold up whatever shares its task
 	serving.spawn(axum::serve(listener, router).into_future());
 	let served = async { Ok(serving.join_next().await.expect("spawned above")??) };
-	tokio::try_join!(served, puller(announced), Box::pin(reader()))?; // main polls this whole future off its stack
+	let followed = async {
+		match &settings().viewer {
+			Viewer::Header { connections, .. } => connections.follow().await,
+			Viewer::Operator => std::future::pending().await, // the operator's GitHub is the instance's own
+		}
+	};
+	tokio::try_join!(served, puller(announced), Box::pin(reader()), followed)?; // main polls this whole future off its stack
 	Ok(())
 }
 

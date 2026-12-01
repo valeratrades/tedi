@@ -31,6 +31,9 @@ pub struct AppConfig {
 	board: Option<Board>,
 	/// The `tedi web` holding the workflow states, by the url it is served at.
 	home: Option<String>,
+	/// The identity plane a gated `tedi web` sits behind: it holds each viewer's GitHub connection.
+	#[settings(skip)]
+	pub concierge: Option<Concierge>,
 	#[settings(skip)]
 	#[serde(default)]
 	pub yes: bool,
@@ -91,6 +94,17 @@ pub struct GithubApp {
 	pub id: u64,
 	/// The PEM GitHub hands out.
 	pub private_key: String,
+}
+
+/// tedi as a client of concierge's `ConnectionService`.
+#[derive(Clone, Debug, v_macros::MyConfigPrimitives)]
+pub struct Concierge {
+	/// Its gRPC listener (`http://concierge.ev-banking:55670`).
+	pub endpoint: String,
+	pub client_id: String,
+	pub client_secret: String,
+	/// Where a viewer connects GitHub, and manages it.
+	pub account_page: String,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]

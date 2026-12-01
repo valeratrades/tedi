@@ -159,6 +159,13 @@
                     private_key.file = "/secrets/GITHUB_APP_PRIVATE_KEY";
                   };
                   github_webhook_secret.file = "/secrets/GITHUB_WEBHOOK_SECRET";
+                  # each viewer's GitHub is their concierge account's connection (concierge docs/CONNECTIONS.md)
+                  concierge = {
+                    endpoint = "http://concierge.ev-banking:55670";
+                    client_id = "tedi";
+                    client_secret.file = "/secrets/RP_CLIENT_SECRET_TEDI";
+                    account_page = "https://evinvest.ltd/account?section=security";
+                  };
                 };
               };
             };
