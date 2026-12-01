@@ -227,7 +227,7 @@ pub(super) fn WorkspaceSelect() -> Element {
 					div { class: "flex flex-col gap-1 px-2 py-1.5",
 						div { class: "flex items-center gap-1.5",
 							Icon { glyph: Glyph::Workspace, class: "size-3.5 text-primary-ink" }
-							span { class: "truncate text-body font-semibold", "{name}" }
+							span { class: "truncate text-body font-semibold", title: if own { "Double-click to rename" }, ondoubleclick: move |_| if own { naming.set(Some(Naming::Rename)) }, "{name}" }
 							span { class: "text-caption text-primary-ink",
 								match (&owner, forked) {
 									(Owner::Team, _) => "team",
