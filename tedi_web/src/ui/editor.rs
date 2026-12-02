@@ -74,7 +74,10 @@ impl Format {
 		};
 		let unprefixed = |line: &'_ str| -> Option<String> {
 			match self {
-				Format::Numbers => line.split_once(". ").filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, rest)| rest.to_string()),
+				Format::Numbers => line
+					.split_once(". ")
+					.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+					.map(|(_, rest)| rest.to_string()),
 				Format::Tasks => line.strip_prefix("- [ ] ").or_else(|| line.strip_prefix("- [x] ")).map(str::to_string),
 				_ => line.strip_prefix(prefix(0).as_str()).map(str::to_string),
 			}
@@ -145,13 +148,17 @@ fn format(area: &web_sys::HtmlTextAreaElement, f: Format) {
 fn type_in(area: &web_sys::HtmlTextAreaElement, text: &str) {
 	area.focus().expect("a textarea takes focus");
 	let document = web_sys::window().expect("a browser window").document().expect("a window has a document");
-	let typed = document.unchecked_into::<web_sys::HtmlDocument>().exec_command_with_show_ui_and_value("insertText", false, text).expect("insertText is a command");
+	let typed = document
+		.unchecked_into::<web_sys::HtmlDocument>()
+		.exec_command_with_show_ui_and_value("insertText", false, text)
+		.expect("insertText is a command");
 	if !typed {
 		// a browser without `insertText` in a textarea: the text lands, outside the field's undo
 		area.set_range_text(text).expect("a textarea takes text");
 		let init = web_sys::EventInit::new();
 		init.set_bubbles(true);
-		area.dispatch_event(&web_sys::Event::new_with_event_init_dict("input", &init).expect("an input event")).expect("a textarea takes events");
+		area.dispatch_event(&web_sys::Event::new_with_event_init_dict("input", &init).expect("an input event"))
+			.expect("a textarea takes events");
 	}
 }
 

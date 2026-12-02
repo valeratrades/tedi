@@ -47,6 +47,17 @@ test("b b marks it blocked by an issue picked, and the other end shows it blocki
   await expect(other.getByRole("link", { name: /#19 isolate alerting mechanics/ })).toBeVisible();
 });
 
+test("Esc on an open key scope closes the scope, not the floating panel the keys were pressed over", async ({ page }) => {
+  const panel = await open(page, "isolate alerting mechanics");
+  await panel.hover();
+  await page.keyboard.press("b");
+  const hint = page.locator('[data-slot="key-hint"]');
+  await expect(hint).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(panel).toBeVisible();
+});
+
 test("? lists every key bound, the issue's among them", async ({ page }) => {
   const panel = await open(page, "isolate alerting mechanics");
   await panel.hover();

@@ -1223,7 +1223,7 @@ fn Shell() -> Element {
 								seen.set(None);
 								ctx.arrange(api);
 							})),
-							config: None,
+							config: Some(tilers::dioxus::Config { keys: tilers::dioxus::Keys::Page, ..Default::default() }),
 							actions: Some(Callback::new(|tile: Tile| rsx! { TileActions { tile } })),
 							on_add: Some(Callback::new(move |group: GroupId| {
 								let (mut into, mut p) = (ctx.into, ctx.palette);

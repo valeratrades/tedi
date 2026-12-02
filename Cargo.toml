@@ -32,41 +32,57 @@ tedi_utils = { path = "tedi_utils", version = "0.20.1", default-features = false
 tedi_web = { path = "tedi_web", version = "0.20.1" }
 
 arrayvec = "0.7"
-ask_llm = { version = "^3.0.1" }
-async-trait = "^0.1.89"
-base64 = "0.22"
-clap = { version = "^4.6.1", features = ["derive"] }
-clap_complete = "4.6.3"
+ask_llm = { version = "^3.13.0" }
+async-trait = "^0.1.92"
+base64 = "0.23"
+clap = { version = "^4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
 color-eyre = "0.6.5"
 colored = "3"
-config = "^0.15.22"
+config = "^0.15.27"
 copy_arrayvec = "0.1"
 derive-new = "^0"
-derive_more = { version = "2.1.1", features = ["from_str", "display", "from", "into_iterator", "deref"] }
+derive_more = { version = "2.1.1", features = [
+    "from_str",
+    "display",
+    "from",
+    "into_iterator",
+    "deref",
+] }
 evconcierge_client = "0.10"
-futures = "0.3.32"
+futures = "0.3.34"
 image = "0.25.10"
-jiff = { version = "^0.2", features = ["serde"] }
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
-libloading = "0.8.9"
-libwayshot = "0.7.3"
+jiff = { version = "^1.1", features = ["serde"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+libloading = "0.9.1"
+libwayshot = "0.10.0"
 miette = { version = "7", features = ["fancy"] }
 nucleo-matcher = "0.3"
 png = "0.18"
 pulldown-cmark = "0.13"
-pulldown-cmark-to-cmark = "22"
-regex = "1.12.3"
-reqwest = { version = "^0.13.3", default-features = false, features = ["charset", "http2", "json", "rustls-no-provider", "system-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-serde = { version = "^1.0.228", features = ["derive"] }
-serde_json = { version = "^1.0.149", features = ["std"] }
+pulldown-cmark-to-cmark = "23"
+regex = "1.13.2"
+reqwest = { version = "^0.13.5", default-features = false, features = [
+    "charset",
+    "http2",
+    "json",
+    "rustls-no-provider",
+    "system-proxy",
+] }
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
+serde = { version = "^1.0.229", features = ["derive"] }
+serde_json = { version = "^1.0.154", features = ["std"] }
 skim = { version = "~5.9", default-features = false } # pinned to minor: we replace `App::matcher`, reachable only through `app_mut`
 smart-default = "^0.7"
 strum = { version = "0.28.0", features = ["derive"] }
 tempfile = "^3.27.0"
-thiserror = "2.0.18"
-tokio = { version = "^1.52.1", features = ["rt", "rt-multi-thread"] }
-toml = "1.2.1"
+thiserror = "2.0.21"
+tokio = { version = "^1.54.1", features = ["rt", "rt-multi-thread"] }
+toml = "1.2.3"
 toml_edit = "0.25"
 tracing = "^0.1.44"
 tracing-error = "^0.2"
@@ -79,27 +95,27 @@ xdg = "3.0.0"
 # web (tedi_web)
 dioxus = "0.7"
 dioxus-fullstack = "0.7"
-dioxus-server = "0.7" # `#[server]` names it in what it expands to
-ev_lib = { version = "0.35", default-features = false }
+dioxus-server = "0.7"                                     # `#[server]` names it in what it expands to
+ev_lib = { version = "0.35.0", default-features = false }
 ev_lib_classes = "0.20"
-getrandom = "0.3"
-gloo-timers = "0.3"
+getrandom = "0.4"
+gloo-timers = "0.4"
 hex = "0.4"
-hmac = "0.12"
-sha2 = "0.10"
-tilers = "0.6"
+hmac = "0.13"
+sha2 = "0.11"
+tilers = "0.7"
 tokio-stream = "0.1"
-tower-http = "0.6"
-wasm-bindgen = "=0.2.129" # the flake's wasm-bindgen-cli is this version; a skew is a hard error
+tower-http = "0.7"
+wasm-bindgen = "=0.2.130"                                 # the flake's wasm-bindgen-cli is this version; a skew is a hard error
 web-sys = "0.3"
 
 # dev
 cbindgen = { version = "0.29", default-features = false }
-ctor = "0.11"
+ctor = "1.0"
 derive_builder = "0.20"
-insta = "1.47"
+insta = "1.49"
 libc = "0.2"
-rstest = "0.26"
+rstest = "0.29"
 v_fixtures = { version = "^0.3.4" }
 walkdir = "2"
 #v_utils = { path = "../v_utils/v_utils" }
@@ -108,10 +124,10 @@ walkdir = "2"
 [workspace.lints.clippy]
 float_cmp = "allow" # is bad for `==` direct comparisons, but `<` and `>` should be allowed
 #get_first = "allow" # const fn, so actually more performant
-len_zero = "allow" # `.empty()` is O(1) but on &str only
+len_zero = "allow"                  # `.empty()` is O(1) but on &str only
 undocumented_unsafe_blocks = "warn"
 doc_lazy_continuation = "allow"
-result_large_err = "allow" # errors carry their diagnostics (`#[wrap_err]`, miette sources); they ride the cold path
+result_large_err = "allow"          # errors carry their diagnostics (`#[wrap_err]`, miette sources); they ride the cold path
 
 tabs_in_doc_comments = "allow"
 if_not_else = "warn"

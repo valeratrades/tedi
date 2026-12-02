@@ -326,6 +326,7 @@ fn Leaves(at: Point, leaves: Vec<IssueLink>) -> Element {
 			div { class: "absolute inset-0",
 				PackedArea {
 					panels,
+					config: Some(tilers::dioxus::Config { keys: tilers::dioxus::Keys::Page, ..Default::default() }),
 					on_band: Some(Callback::new(move |a: PackedApi| {
 						seen.set(None);
 						placed.set(Vec::new());

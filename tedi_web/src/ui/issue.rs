@@ -2,9 +2,10 @@
 //! place, against the value it showed; a clash shows both values with three ways out. A pull request's tab
 //! only shows it, its reviewers aside.
 
-use std::collections::BTreeSet;
-
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{
+	collections::BTreeSet,
+	sync::atomic::{AtomicU64, Ordering},
+};
 
 use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt as _};
 use ev_lib::{
@@ -18,6 +19,7 @@ use tedi_core::{
 	conflict::{CommentEdit, Conflict, Field as EditedField, FieldEdit, list, sides},
 	labels::{Color, Scheme},
 };
+use wasm_bindgen::JsCast as _;
 
 use super::{
 	Ctx,
@@ -28,7 +30,6 @@ use super::{
 	route::Go,
 };
 use crate::api;
-use wasm_bindgen::JsCast as _;
 
 #[component]
 pub fn IssuePanel(link: IssueLink) -> Element {
@@ -99,7 +100,15 @@ fn Opened(link: IssueLink) -> Element {
 
 /// GitHub's keys on an issue: each opens a menu of its sidebar, `r` quotes what is selected into a comment.
 fn hotkeys(root: Signal<Option<web_sys::Element>>, on: bool) {
-	let chord = |key: &'static str| -> Trigger { Chord { key, ctrl: false, alt: false, meta: false }.into() };
+	let chord = |key: &'static str| -> Trigger {
+		Chord {
+			key,
+			ctrl: false,
+			alt: false,
+			meta: false,
+		}
+		.into()
+	};
 	for (key, id, label) in [("a", "issue-assignees", "Assignees"), ("l", "issue-labels", "Labels"), ("m", "issue-milestones", "Milestones")] {
 		use_binding(
 			move || Binding {
@@ -436,7 +445,11 @@ fn Relationships(card: Card) -> Element {
 	let board = ctx.board.read();
 	let blocking: Vec<IssueLink> = board.cards.iter().filter(|c| c.blocked_by.contains(&link)).map(|c| c.link.clone()).collect();
 	let choices = |picked: &[IssueLink]| -> Vec<Choice> {
-		let mut offered: Vec<&Card> = board.cards.iter().filter(|c| c.link != link && c.pr.is_none() && (c.open() || picked.contains(&c.link))).collect();
+		let mut offered: Vec<&Card> = board
+			.cards
+			.iter()
+			.filter(|c| c.link != link && c.pr.is_none() && (c.open() || picked.contains(&c.link)))
+			.collect();
 		offered.sort_by_key(|c| (!picked.contains(&c.link), c.link.project() != home, c.rank.clone()));
 		offered
 			.into_iter()
@@ -468,7 +481,11 @@ fn Relationships(card: Card) -> Element {
 	};
 	let diff = |(seen, new): (Vec<String>, Vec<String>)| -> Vec<(IssueLink, bool)> {
 		let parse = |s: &String| IssueLink::parse(s).expect("offered as an issue's link");
-		new.iter().filter(|v| !seen.contains(v)).map(|v| (parse(v), true)).chain(seen.iter().filter(|v| !new.contains(v)).map(|v| (parse(v), false))).collect()
+		new.iter()
+			.filter(|v| !seen.contains(v))
+			.map(|v| (parse(v), true))
+			.chain(seen.iter().filter(|v| !new.contains(v)).map(|v| (parse(v), false)))
+			.collect()
 	};
 	rsx! {
 		Section {
@@ -637,7 +654,11 @@ fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String
 	let hits: Vec<Choice> = match open() {
 		true => {
 			let needle = needle.read().to_lowercase();
-			choices.into_iter().filter(|c| c.text.to_lowercase().contains(&needle) || c.meta.to_lowercase().contains(&needle)).take(50).collect()
+			choices
+				.into_iter()
+				.filter(|c| c.text.to_lowercase().contains(&needle) || c.meta.to_lowercase().contains(&needle))
+				.take(50)
+				.collect()
 		}
 		false => Vec::new(),
 	};

@@ -10,7 +10,7 @@ use tedi_core::{
 	board::{GroupBy, Lift, Order, Placed, Shown, Target, Within, group},
 	workflow::State,
 };
-use tilers::dioxus::{Band, Config, DockPanel, Group, LockScope, MinSize, PackedApi, PackedArea, PanelId, Tile, model::packed::GridState};
+use tilers::dioxus::{Band, Config, DockPanel, Group, Keys, LockScope, MinSize, PackedApi, PackedArea, PanelId, Tile, model::packed::GridState};
 
 pub(super) use super::card::CardView;
 use super::{
@@ -391,7 +391,7 @@ fn Columns(view: View, groups: Groups, edit: Callback<ViewPart>) -> Element {
 						placed.set(lanes.groups.peek().iter().map(|(g, _)| g.clone()).collect());
 						api.set(Some(a));
 					})),
-					config: Some(Config { scroll_x: true, ..Config::default() }),
+					config: Some(Config { scroll_x: true, keys: Keys::Page, ..Config::default() }),
 					actions: Some(Callback::new(|tile: Tile| rsx! { ColumnActions { tile } })),
 				}
 			}
