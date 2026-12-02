@@ -337,15 +337,8 @@ fn build_contents_from_github(repo: RepoInfo, issue: &GithubIssue, comments: &[G
 	let raw_body = issue.body.as_deref().unwrap_or(""); //IGNORED_ERROR: GitHub API null body is valid (empty issue)
 	let (body, mut blockers) = split_blockers(raw_body);
 	let named = blockers.issue_links(repo);
-	// one linked on Github alone goes last in sequence, which is the top of the list
 	for link in blocked_by.iter().filter(|l| !named.contains(l)) {
-		blockers.items.insert(
-			0,
-			crate::BlockerItem {
-				text: link.shorthand(repo),
-				..Default::default()
-			},
-		);
+		blockers.join(link, repo);
 	}
 
 	let mut issue_comments = vec![Comment {

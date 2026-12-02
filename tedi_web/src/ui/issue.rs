@@ -4,8 +4,13 @@
 
 use std::collections::BTreeSet;
 
-use dioxus::{core::spawn_forever, prelude::*};
-use ev_lib::uikit_dioxus::{Popover, PopoverContent, PopoverTrigger, Spinner, Textarea};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt as _};
+use ev_lib::{
+	keymap::{Binding, Chord, Node, Trigger},
+	uikit_dioxus::{Leaf, Popover, PopoverContent, PopoverTrigger, Spinner, Textarea, use_binding},
+};
 use tedi_core::{
 	IssueLink, PrState, Review, Sprint, Status,
 	board::{Card, Said, Shown, Target},
@@ -17,26 +22,49 @@ use tedi_core::{
 use super::{
 	Ctx,
 	card::{Avatar, CardView, Field, KindIcon, ago},
+	editor::{Draft, keep_focus, mine, quote_into},
 	icons::{Glyph, Icon},
-	kit::{Btn, IconBtn, MenuItem, Picker, Style},
+	kit::{Btn, IconBtn, Menu, MenuItem, Picker, Style},
 	route::Go,
 };
 use crate::api;
+use wasm_bindgen::JsCast as _;
 
 #[component]
 pub fn IssuePanel(link: IssueLink) -> Element {
 	rsx! { super::view::Behind { what: "issue {link}", need: super::Need::Cards(vec![link.clone()]), Opened { link } } }
 }
 
+/// The issue panel the page's keys act on: the last one pointed at, focused or opened.
+static ACTIVE: GlobalSignal<Option<u64>> = Signal::global(|| None);
+
 #[component]
 fn Opened(link: IssueLink) -> Element {
 	let ctx = use_context::<Ctx>();
-	let Some(card) = ctx.card(&link) else {
+	static PANELS: AtomicU64 = AtomicU64::new(0);
+	let me = use_hook(|| PANELS.fetch_add(1, Ordering::Relaxed));
+	let mut root = use_signal(|| None::<web_sys::Element>);
+	let card = ctx.card(&link);
+	hotkeys(root, ACTIVE() == Some(me) && card.as_ref().is_some_and(|c| c.pr.is_none()));
+	let Some(card) = card else {
 		return rsx! { div { class: "p-4 text-body text-ink-soft", "{link} is not on the board: not stored here" } };
 	};
 	let conflict = ctx.conflicts.read().get(&link).cloned();
+	let claim = move || {
+		if *ACTIVE.peek() != Some(me) {
+			*ACTIVE.write() = Some(me);
+		}
+	};
 	rsx! {
-		div { class: "@container h-full overflow-auto bg-card",
+		div {
+			class: "@container h-full overflow-auto bg-card",
+			"data-issue-panel": "",
+			onmounted: move |e| {
+				root.set(Some(e.as_web_event()));
+				claim();
+			},
+			onmouseenter: move |_| claim(),
+			onfocusin: move |_| claim(),
 			div { class: "flex flex-col gap-3 px-4 py-3",
 				div { class: "flex h-6 shrink-0 items-center gap-1.5",
 					KindIcon { card: card.clone() }
@@ -67,6 +95,95 @@ fn Opened(link: IssueLink) -> Element {
 			}
 		}
 	}
+}
+
+/// GitHub's keys on an issue: each opens a menu of its sidebar, `r` quotes what is selected into a comment.
+fn hotkeys(root: Signal<Option<web_sys::Element>>, on: bool) {
+	let chord = |key: &'static str| -> Trigger { Chord { key, ctrl: false, alt: false, meta: false }.into() };
+	for (key, id, label) in [("a", "issue-assignees", "Assignees"), ("l", "issue-labels", "Labels"), ("m", "issue-milestones", "Milestones")] {
+		use_binding(
+			move || Binding {
+				on: chord(key),
+				node: Node::Run {
+					id: id.into(),
+					command: Leaf::new(label, move || summon(root, key)),
+				},
+			},
+			on,
+		);
+	}
+	use_binding(
+		move || Binding {
+			on: chord("b"),
+			node: Node::Scope {
+				label: "Relationships".into(),
+				children: vec![
+					Binding {
+						on: chord("b"),
+						node: Node::Run {
+							id: "issue-blocked-by".into(),
+							command: Leaf::new("Mark as blocked by", move || summon(root, "b b")),
+						},
+					},
+					Binding {
+						on: chord("x"),
+						node: Node::Run {
+							id: "issue-blocking".into(),
+							command: Leaf::new("Mark as blocking", move || summon(root, "b x")),
+						},
+					},
+				],
+			},
+		},
+		on,
+	);
+	use_binding(
+		move || Binding {
+			on: chord("r"),
+			node: Node::Run {
+				id: "issue-quote".into(),
+				command: Leaf::new("Quote reply", move || {
+					let root = root.peek().clone().expect("bound once mounted");
+					let composer = composer(&root);
+					let selection = web_sys::window().expect("a browser window").get_selection().expect("a window has a selection");
+					let said = match selection {
+						Some(s) if s.anchor_node().is_some_and(|n| root.contains(Some(&n))) => String::from(s.to_string()),
+						_ => String::new(), // nothing selected in this issue: the comment takes focus alone
+					};
+					match said.trim().is_empty() {
+						true => composer.focus().expect("a textarea takes focus"),
+						false => quote_into(&composer, &said),
+					}
+				}),
+			},
+		},
+		on,
+	);
+}
+
+fn composer(panel: &web_sys::Element) -> web_sys::HtmlTextAreaElement {
+	panel
+		.query_selector("[data-composer] textarea")
+		.expect("a valid selector")
+		.expect("an issue's panel holds its composer")
+		.unchecked_into()
+}
+
+/// `said` quoted into the comment of the panel clicked in.
+fn quote_from(e: &MouseEvent, said: &str) {
+	let at = e.as_web_event().target().expect("a click has a target").unchecked_into::<web_sys::Element>();
+	let panel = at.closest("[data-issue-panel]").expect("a valid selector").expect("clicked in an issue's panel");
+	quote_into(&composer(&panel), said);
+}
+
+/// Opens the menu marked `data-hotkey={key}` in the panel.
+fn summon(root: Signal<Option<web_sys::Element>>, key: &str) {
+	let root = root.peek().clone().expect("bound once mounted");
+	let menu = root
+		.query_selector(&format!("[data-hotkey=\"{key}\"] button"))
+		.expect("a valid selector")
+		.expect("bound while the issue's menus show");
+	menu.unchecked_into::<web_sys::HtmlElement>().click();
 }
 
 /// An address can open an issue before the board arrives: its title joins it then.
@@ -147,14 +264,14 @@ fn Closing(card: Card, said: Option<Signal<String>>) -> Element {
 			});
 		}
 	};
-	let with = if said.is_some() { " with comment" } else { "" };
+	let with = if said.is_some() { "with comment" } else { "issue" };
 	let mut open = use_signal(|| false);
 	if closed {
-		return rsx! { Btn { style: Style::Outline, glyph: Glyph::Revert, onclick: move |_| set(" "), "Reopen{with}" } };
+		return rsx! { Btn { style: Style::Outline, glyph: Glyph::Revert, onclick: move |_| set(" "), "Reopen {with}" } };
 	}
 	rsx! {
 		span { class: "inline-flex items-center",
-			Btn { style: Style::Outline, glyph: Glyph::Check, title: "as completed", onclick: { let set = set.clone(); move |_| set("x") }, "Close{with}" }
+			Btn { style: Style::Outline, glyph: Glyph::Check, title: "as completed", onclick: { let set = set.clone(); move |_| set("x") }, "Close {with}" }
 			Popover { open: open(), on_open_change: move |v| open.set(v),
 				PopoverTrigger { class: "inline-flex h-6 w-5 items-center justify-center text-ink-soft hover:text-ink", aria_label: "close as…", Icon { glyph: Glyph::ChevronDown, class: "size-3" } }
 				PopoverContent { align: "start", class: "flex w-48 flex-col gap-0.5 rounded-[var(--radius)] border border-border bg-popover p-1 text-ink",
@@ -250,7 +367,7 @@ fn Sidebar(card: Card) -> Element {
 			Section {
 				label: "assignees",
 				action: rsx! {
-					Chooser { title: "Assign", glyph: Glyph::Plus, choices: faces(&card.assignees), picked: card.assignees.clone(), onpick: { let assign = assign.clone(); move |(seen, new)| assign(seen, new) } }
+					Chooser { title: "Assign", glyph: Glyph::Plus, hotkey: "a", choices: faces(&card.assignees), picked: card.assignees.clone(), onpick: { let assign = assign.clone(); move |(seen, new)| assign(seen, new) } }
 				},
 				for a in card.assignees.clone() { Person { key: "{a}", login: a } }
 				if card.assignees.is_empty() {
@@ -287,20 +404,11 @@ fn Sidebar(card: Card) -> Element {
 				}
 			}
 		}
-		if !card.blocked_by.is_empty() {
+		if editable {
+			Relationships { card: card.clone() }
+		} else if !card.blocked_by.is_empty() {
 			Section { label: "blocked by",
-				for b in card.blocked_by.clone() {
-					Go {
-						key: "{b}",
-						to: ctx.at.read().with_issue(&b),
-						class: "flex min-w-0 max-w-full items-center gap-1 text-body text-accent-error hover:underline",
-						Icon { glyph: Glyph::Blocker, class: "size-3 shrink-0" }
-						span { class: "truncate whitespace-nowrap",
-							"{b.shorthand(home)}"
-							if let Some(c) = ctx.card(&b) { " {c.title}" }
-						}
-					}
-				}
+				for b in card.blocked_by.clone() { Related { key: "{b}", home, link: b, unlink: None } }
 			}
 		}
 		if !card.prs.is_empty() {
@@ -315,6 +423,140 @@ fn Sidebar(card: Card) -> Element {
 		}
 		if !children.is_empty() {
 			Section { label: "sub-issues", span { class: "text-body-s text-ink-mid", "{children.iter().filter(|c| !c.open()).count()} of {children.len()} closed" } }
+		}
+	}
+}
+
+/// What blocks it and what it blocks, each set from here: a link is a ref in the blocked one's `# Blockers`.
+#[component]
+fn Relationships(card: Card) -> Element {
+	let ctx = use_context::<Ctx>();
+	let link = card.link.clone();
+	let home = link.project();
+	let board = ctx.board.read();
+	let blocking: Vec<IssueLink> = board.cards.iter().filter(|c| c.blocked_by.contains(&link)).map(|c| c.link.clone()).collect();
+	let choices = |picked: &[IssueLink]| -> Vec<Choice> {
+		let mut offered: Vec<&Card> = board.cards.iter().filter(|c| c.link != link && c.pr.is_none() && (c.open() || picked.contains(&c.link))).collect();
+		offered.sort_by_key(|c| (!picked.contains(&c.link), c.link.project() != home, c.rank.clone()));
+		offered
+			.into_iter()
+			.map(|c| Choice {
+				value: c.link.to_string(),
+				text: c.title.clone(),
+				meta: c.link.shorthand(home),
+				group: None,
+				mark: Mark::Glyph(if c.open() { Glyph::Issue } else { Glyph::Check }),
+			})
+			.collect()
+	};
+	let strs = |links: &[IssueLink]| links.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+	// `blocked`'s body gains or loses `blocker`
+	let link_one = move |blocked: IssueLink, blocker: IssueLink, on: bool| {
+		let Some(held) = ctx.card(&blocked) else {
+			return ctx.say(format!("link:{blocked}"), super::toast::Tone::Error, format!("{blocked} is not on the board"), None);
+		};
+		match held.link_blocker(&blocker, on) {
+			Some(edit) => ctx.edit(blocked, vec![edit]),
+			None if on => {}
+			None => ctx.say(
+				format!("link:{blocked}"),
+				super::toast::Tone::Warn,
+				format!("{} holds blockers or notes under it in {}: edit them there", blocker.shorthand(home), blocked.shorthand(home)),
+				None,
+			),
+		}
+	};
+	let diff = |(seen, new): (Vec<String>, Vec<String>)| -> Vec<(IssueLink, bool)> {
+		let parse = |s: &String| IssueLink::parse(s).expect("offered as an issue's link");
+		new.iter().filter(|v| !seen.contains(v)).map(|v| (parse(v), true)).chain(seen.iter().filter(|v| !new.contains(v)).map(|v| (parse(v), false))).collect()
+	};
+	rsx! {
+		Section {
+			label: "blocked by",
+			action: rsx! {
+				Chooser {
+					title: "Mark as blocked by",
+					glyph: Glyph::Plus,
+					hotkey: "b b",
+					choices: choices(&card.blocked_by),
+					picked: strs(&card.blocked_by),
+					onpick: {
+						let link = link.clone();
+						move |picked| {
+							// one edit of its body for all of them, made against the body it showed
+							let mut held = ctx.card(&link).expect("its panel is open on it");
+							let seen = held.body.clone();
+							for (blocker, on) in diff(picked) {
+								if let Some(next) = held.link_blocker(&blocker, on) {
+									held.body = next.new;
+								}
+							}
+							if held.body != seen {
+								ctx.edit(link.clone(), vec![FieldEdit { field: EditedField::Body, seen, new: held.body }]);
+							}
+						}
+					},
+				}
+			},
+			if card.blocked_by.is_empty() { None_ { "none" } }
+			for b in card.blocked_by.clone() {
+				Related { key: "{b}", home, link: b.clone(), unlink: Some(Callback::new({ let link = link.clone(); move |()| link_one(link.clone(), b.clone(), false) })) }
+			}
+		}
+		Section {
+			label: "blocking",
+			action: rsx! {
+				Chooser {
+					title: "Mark as blocking",
+					glyph: Glyph::Plus,
+					hotkey: "b x",
+					choices: choices(&blocking),
+					picked: strs(&blocking),
+					onpick: {
+						let link = link.clone();
+						move |picked| {
+							for (blocked, on) in diff(picked) {
+								link_one(blocked, link.clone(), on);
+							}
+						}
+					},
+				}
+			},
+			if blocking.is_empty() { None_ { "none" } }
+			for b in blocking.clone() {
+				Related { key: "{b}", home, link: b.clone(), unlink: Some(Callback::new({ let link = link.clone(); move |()| link_one(b.clone(), link.clone(), false) })) }
+			}
+		}
+	}
+}
+
+/// An issue it relates to, opened on a click; `unlink` takes the relation off.
+#[component]
+fn Related(home: tedi_core::RepoInfo, link: IssueLink, unlink: Option<Callback<()>>) -> Element {
+	let ctx = use_context::<Ctx>();
+	let card = ctx.card(&link);
+	let open = card.as_ref().is_none_or(|c| c.open());
+	rsx! {
+		div { class: "group/rel flex w-full min-w-0 items-center gap-1",
+			Go {
+				to: ctx.at.read().with_issue(&link),
+				class: if open { "flex min-w-0 flex-1 items-center gap-1 text-left text-body text-accent-error hover:underline" } else { "flex min-w-0 flex-1 items-center gap-1 text-left text-body text-ink-soft line-through hover:underline" },
+				Icon { glyph: if open { Glyph::Blocker } else { Glyph::Check }, class: "size-3 shrink-0" }
+				span { class: "truncate whitespace-nowrap",
+					"{link.shorthand(home)}"
+					if let Some(c) = &card { " {c.title}" }
+				}
+			}
+			if let Some(unlink) = unlink {
+				button {
+					r#type: "button",
+					class: "shrink-0 text-ink-faint opacity-0 group-hover/rel:opacity-100 hover:text-ink focus:opacity-100",
+					title: "Remove the relation",
+					aria_label: "Remove the relation",
+					onclick: move |_| unlink.call(()),
+					Icon { glyph: Glyph::X, class: "size-3" }
+				}
+			}
 		}
 	}
 }
@@ -347,7 +589,7 @@ fn Section(label: &'static str, action: Option<Element>, children: Element) -> E
 enum Mark {
 	Dot(Option<Color>),
 	Face,
-	Milestone,
+	Glyph(Glyph),
 }
 
 #[derive(Clone, PartialEq)]
@@ -363,7 +605,8 @@ struct Choice {
 /// A searched menu of `choices`, picked and unpicked while it is open and sent once, when it closes: what was
 /// picked as it opened, and what is now.
 #[component]
-fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String>, onpick: EventHandler<(Vec<String>, Vec<String>)>) -> Element {
+/// `hotkey`: what the panel's keys open it by.
+fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String>, onpick: EventHandler<(Vec<String>, Vec<String>)>, hotkey: Option<&'static str>) -> Element {
 	let mut open = use_signal(|| false);
 	let mut seen = use_signal(Vec::<String>::new);
 	let mut draft = use_signal(Vec::<String>::new);
@@ -394,12 +637,13 @@ fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String
 	let hits: Vec<Choice> = match open() {
 		true => {
 			let needle = needle.read().to_lowercase();
-			choices.into_iter().filter(|c| c.text.to_lowercase().contains(&needle)).collect()
+			choices.into_iter().filter(|c| c.text.to_lowercase().contains(&needle) || c.meta.to_lowercase().contains(&needle)).take(50).collect()
 		}
 		false => Vec::new(),
 	};
 	let first = hits.first().cloned();
 	rsx! {
+		span { class: "contents", "data-hotkey": hotkey,
 		Popover { open: open(), on_open_change: move |v| turn(v),
 			PopoverTrigger { class: "inline-flex size-6 items-center justify-center rounded-[var(--control-radius)] text-ink-soft hover:bg-hover hover:text-ink", aria_label: title.clone(), Icon { glyph } }
 			PopoverContent { align: "end", class: "flex w-[260px] flex-col gap-0.5 rounded-[var(--radius)] border border-border bg-popover p-1 text-ink",
@@ -447,7 +691,7 @@ fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String
 								Mark::Dot(Some(Color([r, g, b]))) => rsx! { span { class: "size-3 shrink-0 rounded-full", style: "background: rgb({r} {g} {b})" } },
 								Mark::Dot(None) => rsx! { span { class: "size-3 shrink-0 rounded-full border border-border-strong" } },
 								Mark::Face => rsx! { Avatar { login: choice.text.clone() } },
-								Mark::Milestone => rsx! { Icon { glyph: Glyph::Sprint, class: "size-3.5 shrink-0 text-ink-soft" } },
+								Mark::Glyph(glyph) => rsx! { Icon { glyph: *glyph, class: "size-3.5 shrink-0 text-ink-soft" } },
 							}
 							span { class: "flex-1 truncate text-body text-ink", "{choice.text}" }
 							if !choice.meta.is_empty() { span { class: "shrink-0 text-mono-s text-ink-soft", "{choice.meta}" } }
@@ -455,6 +699,7 @@ fn Chooser(title: String, glyph: Glyph, choices: Vec<Choice>, picked: Vec<String
 					}
 				}
 			}
+		}
 		}
 	}
 }
@@ -490,6 +735,7 @@ fn Labels(card: Card) -> Element {
 	rsx! {
 		Chooser {
 			title: "Label",
+			hotkey: "l",
 			glyph: Glyph::Plus,
 			choices,
 			picked: card.labels.clone(),
@@ -526,7 +772,7 @@ fn Milestones(card: Card) -> Element {
 			text: t.title.clone(),
 			meta: t.due_on.map(due).unwrap_or_default(), // no deadline set
 			group: Some(t.link.repo_info().to_string()),
-			mark: Mark::Milestone,
+			mark: Mark::Glyph(Glyph::Sprint),
 		})
 		.collect();
 	let set = {
@@ -539,7 +785,7 @@ fn Milestones(card: Card) -> Element {
 	rsx! {
 		Section {
 			label: "milestones",
-			action: rsx! { Chooser { title: "Add to a milestone", glyph: Glyph::Plus, choices, picked, onpick: { let set = set.clone(); move |(seen, new)| set(seen, new) } } },
+			action: rsx! { Chooser { title: "Add to a milestone", glyph: Glyph::Plus, hotkey: "m", choices, picked, onpick: { let set = set.clone(); move |(seen, new)| set(seen, new) } } },
 			if hosting.is_empty() { None_ { "none" } }
 			for t in hosting {
 				{
@@ -592,7 +838,7 @@ fn Conversation(card: Card) -> Element {
 		}
 	});
 	let children: Vec<Card> = ctx.board.read().cards.iter().filter(|c| c.parent.as_ref() == Some(&link)).cloned().collect();
-	let body = card.body.split("\n# Blockers").next().expect("split yields at least one piece").trim_end().to_string(); // the blockers show as their own field
+	let body = tedi_core::split_blockers(&card.body).0.trim_end().to_string(); // the blockers show as their own field
 	let tick = {
 		let (link, held) = (link.clone(), card.body.clone());
 		move |at: usize| {
@@ -615,7 +861,7 @@ fn Conversation(card: Card) -> Element {
 		_ => None,
 	};
 	rsx! {
-		Editable { link: link.clone(), author, current: card.body.clone(),
+		Editable { link: link.clone(), author, opened: card.created, current: card.body.clone(),
 			if body.is_empty() { None_ { "No description" } } else { Markdown { text: body.clone(), ontick: tick } }
 		}
 		if !children.is_empty() {
@@ -647,22 +893,28 @@ fn Comment(link: IssueLink, said: Said) -> Element {
 	let own = said.id.filter(|_| said.by.is_some() && said.by == ctx.me());
 	rsx! {
 		div { class: "rounded-[var(--radius)] border border-border-subtle",
-			div { class: "flex h-8 items-center gap-1.5 border-b border-border-subtle px-3",
+			div { class: "flex h-8 items-center gap-1.5 border-b border-border-subtle bg-secondary/40 px-3",
 				if let Some(by) = said.by.clone() { Person { login: by } }
-				if let Some(at) = said.at { span { class: "text-caption text-ink-faint", title: "{at}", "{ago(at)}" } }
+				if let Some(at) = said.at { span { class: "text-body-s text-ink-soft", title: "{at}", "commented {ago(at)}" } }
 				div { class: "flex-1" }
-				if let Some(id) = own {
-					IconBtn { glyph: Glyph::Pencil, title: "Edit", onclick: { let body = said.body.clone(); move |_| draft.set(Some((body.clone(), body.clone()))) } }
-					IconBtn { glyph: Glyph::X, title: "Delete", onclick: {
-						let (link, seen) = (link.clone(), said.body.clone());
-						move |_| {
-							let (link, seen) = (link.clone(), seen.clone());
-							ctx.say(format!("delete:{id}"), super::toast::Tone::Warn, "Delete the comment?", Some(("Delete", Callback::new(move |()| {
+				Menu { glyph: Glyph::More, title: "Comment actions",
+					if let Some(id) = said.id {
+						MenuItem { selected: false, label: "Copy link", glyph: Glyph::Link, onclick: { let url = format!("{link}#issuecomment-{id}"); move |_| copy(ctx, url.clone()) } }
+					}
+					MenuItem { selected: false, label: "Quote reply", glyph: Glyph::Quote, onclick: { let body = said.body.clone(); move |e: MouseEvent| quote_from(&e, &body) } }
+					if let Some(id) = own {
+						MenuItem { selected: false, label: "Edit", glyph: Glyph::Pencil, onclick: { let body = said.body.clone(); move |_| draft.set(Some((body.clone(), body.clone()))) } }
+						MenuItem { selected: false, label: "Delete", glyph: Glyph::X, onclick: {
+							let (link, seen) = (link.clone(), said.body.clone());
+							move |_| {
 								let (link, seen) = (link.clone(), seen.clone());
-								spawn(async move { _ = ctx.comment(link, CommentEdit::Delete { id, seen }).await });
-							}))));
-						}
-					} }
+								ctx.say(format!("delete:{id}"), super::toast::Tone::Warn, "Delete the comment?", Some(("Delete", Callback::new(move |()| {
+									let (link, seen) = (link.clone(), seen.clone());
+									spawn(async move { _ = ctx.comment(link, CommentEdit::Delete { id, seen }).await });
+								}))));
+							}
+						} }
+					}
 				}
 			}
 			div { class: "flex flex-col gap-1.5 px-3 py-2",
@@ -695,49 +947,6 @@ fn Comment(link: IssueLink, said: Said) -> Element {
 	}
 }
 
-//#[codestyle::skip(swappable-args)]
-/// Markdown being written: Ctrl+Enter keeps it. One `ondrop` can end is an edit: it takes focus, and Esc or leaving
-/// it drops it.
-#[component]
-fn Draft(text: String, #[props(default)] placeholder: String, oninput: EventHandler<String>, onsave: EventHandler<()>, ondrop: Option<EventHandler<()>>) -> Element {
-	rsx! {
-		textarea {
-			class: "min-h-24 w-full rounded-[var(--control-radius)] border border-border bg-transparent p-2 text-mono text-ink outline-none focus:border-ring placeholder:text-ink-faint",
-			placeholder,
-			value: text,
-			onmounted: move |e| async move {
-				if ondrop.is_some() {
-					_ = e.set_focus(true).await; // focus is a nicety: a field gone before it lands needs none
-				}
-			},
-			oninput: move |e: FormEvent| oninput.call(e.value()),
-			onblur: move |_| if let Some(drop) = ondrop { drop.call(()) },
-			onkeydown: move |e: KeyboardEvent| match (e.key(), ondrop) {
-				(Key::Enter, _) if e.modifiers().ctrl() || e.modifiers().meta() => {
-					e.prevent_default();
-					onsave.call(());
-				}
-				(Key::Escape, Some(drop)) => {
-					mine(&e);
-					drop.call(());
-				}
-				_ => {}
-			},
-		}
-	}
-}
-
-/// Keeps a key off the window's listeners (the tiles'): the field it was aimed at is gone by the time they ask.
-fn mine(e: &KeyboardEvent) {
-	use dioxus::web::WebEventExt as _;
-	e.as_web_event().stop_propagation();
-}
-
-/// Holds focus where it is on a press, so a button beside an edit is clicked before the edit's blur drops it.
-fn keep_focus(e: MouseEvent) {
-	e.prevent_default();
-}
-
 #[component]
 fn Composer(card: Card) -> Element {
 	let ctx = use_context::<Ctx>();
@@ -762,11 +971,12 @@ fn Composer(card: Card) -> Element {
 		}
 	};
 	rsx! {
-		div { class: "flex flex-col gap-1.5",
-			Draft { text: text(), placeholder: "Add a comment", oninput: move |v| text.set(v), onsave: { let send = send.clone(); move |()| send() } }
+		div { class: "flex flex-col gap-1.5", "data-composer": "",
+			span { class: "text-body font-semibold text-ink", "Add a comment" }
+			Draft { text: text(), placeholder: "Use Markdown to format your comment", oninput: move |v| text.set(v), onsave: { let send = send.clone(); move |()| send() } }
 			div { class: "flex items-center justify-end gap-1.5",
-				span { class: "flex-1 text-caption text-ink-faint", "Markdown · Ctrl+Enter posts" }
-				if !blank { Closing { card: card.clone(), said: Some(text) } }
+				span { class: "flex-1 text-caption text-ink-faint", "Markdown · Ctrl+Enter posts · r quotes a selection" }
+				Closing { card: card.clone(), said: (!blank).then_some(text) }
 				Btn { style: Style::Primary, disabled: blank || sending(), onclick: move |_| send(), "Comment" }
 			}
 		}
@@ -892,8 +1102,10 @@ fn StatePicker(card: Card) -> Element {
 
 /// The body, as its author wrote it; edited in place against what it showed.
 #[component]
-fn Editable(link: IssueLink, author: Option<String>, current: String, children: Element) -> Element {
+fn Editable(link: IssueLink, author: Option<String>, opened: Option<jiff::Timestamp>, current: String, children: Element) -> Element {
 	let ctx = use_context::<Ctx>();
+	let shown = tedi_core::split_blockers(&current).0.trim_end().to_string();
+	let url = link.to_string();
 	let mut draft = use_signal(|| None::<(String, String)>);
 	let start = move |_| draft.set(Some((current.clone(), current.clone())));
 	let save = move || {
@@ -911,11 +1123,16 @@ fn Editable(link: IssueLink, author: Option<String>, current: String, children: 
 	};
 	rsx! {
 		div { class: "rounded-[var(--radius)] border border-border-subtle",
-			div { class: "flex h-8 items-center gap-1.5 border-b border-border-subtle px-3",
+			div { class: "flex h-8 items-center gap-1.5 border-b border-border-subtle bg-secondary/40 px-3",
 				if let Some(author) = author { Person { login: author } }
+				if let Some(at) = opened { span { class: "text-body-s text-ink-soft", title: "{at}", "opened {ago(at)}" } }
 				div { class: "flex-1" }
 				if draft.read().is_none() {
 					Btn { style: Style::Ghost, glyph: Glyph::Pencil, title: "or double-click it", onclick: start.clone(), "Edit" }
+				}
+				Menu { glyph: Glyph::More, title: "Issue actions",
+					MenuItem { selected: false, label: "Copy link", glyph: Glyph::Link, onclick: move |_| copy(ctx, url.clone()) }
+					MenuItem { selected: false, label: "Quote reply", glyph: Glyph::Quote, onclick: move |e: MouseEvent| quote_from(&e, &shown) }
 				}
 			}
 			div { class: "flex flex-col gap-1.5 px-3 py-2",

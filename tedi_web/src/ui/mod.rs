@@ -5,6 +5,7 @@
 mod account;
 mod card;
 mod chain;
+mod editor;
 mod facets;
 mod filter;
 mod icons;
@@ -1238,6 +1239,7 @@ fn Shell() -> Element {
 		Modals {}
 		palette::Palette {}
 		toast::Toasts {}
+		ev_lib::uikit_dioxus::PageKeys { help: ev_lib::keymap::Chord { key: "?", ctrl: false, alt: false, meta: false }.into() }
 	}
 }
 

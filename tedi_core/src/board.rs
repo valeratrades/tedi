@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	Events, IssueLink, LinkedPr, MilestoneLink, NodeLink, PrState, RepoInfo, Review, Sprint, Status, blockers,
 	chain::{BadName, GITHUB, Org, Orgs, Point},
-	conflict::{Field, FieldError, unlist},
+	conflict::{Field, FieldEdit, FieldError, unlist},
 	labels::{Scheme, Type},
 	rank::Rank,
 	workflow::{State, Trees, WorkflowError},
@@ -51,6 +51,24 @@ pub struct Card {
 impl Card {
 	pub fn open(&self) -> bool {
 		!self.state.is_closed()
+	}
+
+	/// Its body with `blocker` among its blockers, joined as a link made on GitHub, or dropped; `None` when that
+	/// changes nothing: already so, or an item holding sub-blockers or notes, which is structure of its own.
+	pub fn link_blocker(&self, blocker: &IssueLink, on: bool) -> Option<FieldEdit> {
+		let home = self.link.project();
+		let (body, mut blockers) = blockers::split_blockers(&self.body);
+		match on {
+			true if blockers.issue_links(home).contains(blocker) => return None,
+			true => blockers.join(blocker, home),
+			false => blockers.drop_unlinked(home, &[], std::slice::from_ref(blocker)),
+		}
+		let new = blockers::with_blockers(&Events::parse(&body), &blockers).to_string();
+		(new != self.body).then(|| FieldEdit {
+			field: Field::Body,
+			seen: self.body.clone(),
+			new,
+		})
 	}
 
 	/// What [`Field::write`] leaves on the issue, on its card. What the whole board decides (rank, who it blocks) stays.

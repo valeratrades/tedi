@@ -300,6 +300,17 @@ impl Blockers {
 		walk(&mut self.items, home, moved, to)
 	}
 
+	/// `link` as a blocker linked on GitHub alone: last in sequence, the top of the list.
+	pub fn join(&mut self, link: &IssueLink, home: RepoInfo) {
+		self.items.insert(
+			0,
+			BlockerItem {
+				text: link.shorthand(home),
+				..Default::default()
+			},
+		);
+	}
+
 	/// Drop each bare ref (resolved against `home`) to an issue in `was` that isn't in `now`: a link removed
 	/// upstream. An item holding sub-blockers or notes is structure of its own, so it stays.
 	pub fn drop_unlinked(&mut self, home: RepoInfo, now: &[IssueLink], was: &[IssueLink]) {

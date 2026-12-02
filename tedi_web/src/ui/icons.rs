@@ -43,6 +43,14 @@ pub(super) enum Glyph {
 	Split,
 	Eye,
 	Help,
+	Heading,
+	Bold,
+	Italic,
+	Quote,
+	Code,
+	Bullets,
+	Numbers,
+	Tasks,
 }
 impl Glyph {
 	fn paths(self) -> &'static str {
@@ -122,6 +130,14 @@ impl Glyph {
 				r#"<path d="M1.37334 8.23332C1.31712 8.08285 1.31712 7.91713 1.37334 7.76665C1.91406 6.45374 2.8326 5.33104 4.0124 4.54099C5.19221 3.75094 6.58011 3.32916 8.00001 3.32916C9.41991 3.32916 10.8078 3.75094 11.9876 4.54099C13.1674 5.33104 14.086 6.45374 14.6267 7.76665C14.6829 7.91713 14.6829 8.08285 14.6267 8.23332C14.086 9.54623 13.1674 10.6689 11.9876 11.459C10.8078 12.249 9.41991 12.6708 8.00001 12.6708C6.58011 12.6708 5.19221 12.249 4.0124 11.459C2.8326 10.6689 1.91406 9.54623 1.37334 8.23332Z" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M10 8C10 9.10457 9.10457 10 8 10C6.89543 10 6 9.10457 6 8C6 6.89543 6.89543 6 8 6C9.10457 6 10 6.89543 10 8Z" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>"#,
 			Glyph::Help =>
 				r#"<path d="M14.6667 8.00001C14.6667 11.6819 11.6819 14.6667 8.00001 14.6667C4.31811 14.6667 1.33334 11.6819 1.33334 8.00001C1.33334 4.31811 4.31811 1.33334 8.00001 1.33334C11.6819 1.33334 14.6667 4.31811 14.6667 8.00001Z" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M6.06 6.00001C6.21673 5.55446 6.5261 5.17875 6.9333 4.93944C7.3405 4.70012 7.81926 4.61264 8.28478 4.69249C8.7503 4.77234 9.17254 5.01436 9.47672 5.3757C9.78089 5.73703 9.94737 6.19436 9.94666 6.66668C9.94666 8.00001 7.94666 8.66668 7.94666 8.66668" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M8 11.3333H8.00667" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>"#,
+			Glyph::Heading => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h12"/><path d="M6 20V4"/><path d="M18 20V4"/></g>"#,
+			Glyph::Bold => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></g>"#,
+			Glyph::Italic => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4h-9"/><path d="M14 20H5"/><path d="M15 4 9 20"/></g>"#,
+			Glyph::Quote => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/></g>"#,
+			Glyph::Code => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></g>"#,
+			Glyph::Bullets => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></g>"#,
+			Glyph::Numbers => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></g>"#,
+			Glyph::Tasks => r#"<g transform="scale(0.666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></g>"#,
 		}
 	}
 }
