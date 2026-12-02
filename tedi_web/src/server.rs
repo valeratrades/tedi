@@ -110,8 +110,20 @@ pub async fn serve(mut config: Settings) -> Result<()> {
 	if let Some(public) = &settings().public {
 		let files = ServeDir::new(public).precompressed_br().fallback(ServeFile::new(public.join("index.html")));
 		let served = Router::new().fallback_service(files).layer(from_fn(async |request: Request, next: Next| {
+			use dioxus::server::axum::response::IntoResponse as _;
+			let asset = request.uri().path().starts_with("/assets/"); // content-hashed: a deploy names new ones
 			let file = public.join(request.uri().path().trim_start_matches('/'));
+			if asset && !file.is_file() {
+				return StatusCode::NOT_FOUND.into_response(); // an earlier deploy's page asking: it reloads, rather than run on the page served in its place
+			}
 			let mut response = next.run(request).await;
+			let cache = match asset {
+				true => "public, max-age=31536000, immutable",
+				false => "no-cache", // the page names this deploy's assets; its store mtime of 1970 would have it kept for years
+			};
+			response
+				.headers_mut()
+				.insert(dioxus::server::http::header::CACHE_CONTROL, dioxus::server::http::HeaderValue::from_static(cache));
 			// the client's length uncompressed, which its Content-Length isn't
 			if response.status().is_success()
 				&& file.extension().is_some_and(|e| e == "wasm")

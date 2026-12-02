@@ -51,7 +51,17 @@
 			return response;
 		}
 		const response = await fetched(input, init);
-		if (new URL(url).pathname.endsWith(".wasm") && response.ok) count(response.clone());
+		if (new URL(url).pathname.endsWith(".wasm")) {
+			// a page of an earlier deploy names a client that is gone: once, the page as it is now
+			if (response.status === 404 && !sessionStorage.getItem("tedi:stale")) {
+				sessionStorage.setItem("tedi:stale", "1");
+				location.reload();
+			}
+			if (response.ok) {
+				sessionStorage.removeItem("tedi:stale");
+				count(response.clone());
+			}
+		}
 		return response;
 	};
 	/** `x-bytes`, which survives a proxy's compression; a dev server tells the length only. */

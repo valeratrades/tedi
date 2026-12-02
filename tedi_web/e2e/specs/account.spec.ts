@@ -1,39 +1,48 @@
+import { readFileSync, writeFileSync } from "node:fs";
+
 import { expect, type Page, test } from "@playwright/test";
 
 test.skip(({ viewport }) => viewport!.width < 768, "the shelves are behind a sheet");
 
 const panel = (page: Page) => page.getByRole("dialog", { name: "Account" });
 const row = (page: Page, text: string) => panel(page).locator("div.h-7", { hasText: text });
+const CONNECTIONS = "/tmp/tedi-e2e-specs/connections.json"; // stack.ts' E2E_HOME
+/** `viewer`'s GitHub, as their gate account holds it; none: not connected. */
+const connect = (viewer: string, github: { login: string; token: string } | null) => {
+  let held: Record<string, unknown> = {};
+  try {
+    held = JSON.parse(readFileSync(CONNECTIONS, "utf8"));
+  } catch {} // nobody connected yet
+  if (github) held[viewer] = github;
+  else delete held[viewer];
+  writeFileSync(CONNECTIONS, JSON.stringify(held));
+};
 
-test("a viewer brings keys and scopes, and drops them", async ({ page }) => {
+test("a viewer's GitHub is the connection their account holds: what it reaches is theirs, and goes with it", async ({ page }) => {
   await page.goto("/");
-  await page.locator("aside").getByRole("button", { name: "Account" }).click();
+  const { viewer } = await (await page.request.get("/api/setup")).json();
+  const account = page.locator("aside").getByRole("button", { name: "Account" });
+  await expect(account).toContainText("Connect GitHub");
+
+  connect(viewer, { login: "ann", token: "tok-ann" });
+  await page.reload();
+  await account.click();
   const p = panel(page);
-
-  await p.getByLabel("Key's owner").fill("ann");
-  await p.getByLabel("Token").fill("nonsense");
-  await p.getByRole("button", { name: "Add key" }).click();
-  await expect(p.getByRole("alert")).toContainText("GitHub takes no such token");
-
-  await p.getByLabel("Token").fill("tok-ann");
-  await p.getByRole("button", { name: "Add key" }).click();
-  await expect(row(page, "as ann")).toBeVisible();
-  await expect(p.getByRole("alert")).toHaveCount(0);
-  await expect(p.getByLabel("Token")).toHaveValue("");
-
-  await p.getByLabel("Scope", { exact: true }).fill("ann");
-  await p.getByRole("button", { name: "Add scope" }).click();
+  await expect(p).toContainText("@ann");
   await expect(row(page, "1 repo")).toContainText("pulled", { timeout: 20_000 });
-
   await p.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator("aside").getByRole("button", { name: "Account" })).not.toContainText("Bring your keys");
+
   await page.keyboard.press("Control+k");
   await page.keyboard.type("Private note");
   await expect(page.getByText("#1 Private note")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.locator("aside").getByRole("button", { name: "Account" }).click();
-  await p.getByRole("button", { name: "Drop the scope ann" }).click();
-  await p.getByRole("button", { name: "Drop the key on ann" }).click();
-  await expect(p.locator("div.h-7")).toHaveCount(0);
+  connect(viewer, null);
+  await page.reload();
+  await account.click();
+  await expect(p).toContainText("no GitHub is connected to your account");
+  await p.getByRole("button", { name: "Close" }).click();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("Private note");
+  await expect(page.getByText("#1 Private note")).toHaveCount(0);
 });
