@@ -34,7 +34,7 @@ pub async fn edit_sprint(repo: RepoInfo, sprint: Sprint, picking: Option<&Pickin
 	let link = find_sprint(repo, sprint, listing).await?;
 
 	let own = MilestoneTab::render(&link, sprint, mode).await?;
-	let opened = own.opened.0.render_github();
+	let opened = own.opened.0.serialize();
 	let mut tabs = vec![Tab::Milestone(Box::new(own))];
 	if let Sprint::Planning(_) = sprint {
 		let beside = |what: &str, e: Report| eprintln!("warning: {what} stays closed: {e:#}");
@@ -87,7 +87,7 @@ pub async fn edit_sprint(repo: RepoInfo, sprint: Sprint, picking: Option<&Pickin
 	if let Sprint::Planning(tf) = sprint
 		&& mode != SyncMode::Offline
 		&& milestone.identity.due_on.is_none_or(|due| due + grace < Timestamp::now())
-		&& let Err(e) = roll_over(&link, tf.duration(), &milestone.body.0.render_github(), &opened).await
+		&& let Err(e) = roll_over(&link, tf.duration(), &milestone.to_string(), &opened).await
 	{
 		eprintln!("warning: '{sprint}' is past its due date and did not roll over (the next online edit retries): {e:#}");
 	}

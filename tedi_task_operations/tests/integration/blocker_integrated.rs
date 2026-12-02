@@ -69,11 +69,11 @@ async fn test_selected_open_cursor_at_last_blocker() {
 
 	insta::assert_snapshot!(with_cursor(&file, &stderr), @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		Body text.
+	    Body text.
 
-		# Blockers
-		- First task
-		- $0Second task
+	  # Blockers
+	  - First task
+	  - $0Second task
 	");
 }
 
@@ -93,9 +93,9 @@ async fn test_selected_open_cursor_without_blockers_above_children() {
 
 	insta::assert_snapshot!(with_cursor(&file, &stderr), @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		Body text.
+	    Body text.
 	$0
-		- [ ] [Sub Issue](./2_-_Sub_Issue.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
+	  - [ ] [Sub Issue](./2_-_Sub_Issue.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
 	");
 }
 
@@ -113,7 +113,7 @@ async fn test_selected_open_cursor_without_blockers_below_body() {
 
 	insta::assert_snapshot!(with_cursor(&file, &stderr), @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		Body text.
+	    Body text.
 	$0
 	");
 }
@@ -137,11 +137,11 @@ async fn test_selected_pop() {
 
 	insta::assert_snapshot!(file, @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		Body text.
+	    Body text.
 
-		# Blockers
-		- First task
-		- Second task
+	  # Blockers
+	  - First task
+	  - Second task
 	");
 }
 
@@ -158,10 +158,10 @@ async fn test_selected_add_creates_blockers_section_if_missing() {
 
 	insta::assert_snapshot!(file, @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		Body text without blockers section.
+	    Body text without blockers section.
 
-		# Blockers
-		- New task
+	  # Blockers
+	  - New task
 	");
 }
 
@@ -184,14 +184,14 @@ description
 
 	insta::assert_snapshot!(file, @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		description
+	    description
 
-		# Blockers
-		- Phase 1
-			- Setup task
-		- Phase 2
-			- Implementation task
-			- New sub-task
+	  # Blockers
+	  - Phase 1
+	    - Setup task
+	  - Phase 2
+	    - Implementation task
+	    - New sub-task
 	");
 }
 
@@ -267,9 +267,9 @@ async fn test_selected_add_works_after_select() {
 
 	insta::assert_snapshot!(read_issue_file(&path2), @"
 	- [ ] Issue B <!-- @mock_user https://github.com/o/r/issues/2 -->
-		# Blockers
-		- task B
-		- new task on B
+	  # Blockers
+	  - task B
+	  - new task on B
 	");
 	assert!(!read_issue_file(&path1).contains("new task on B"), "blocker must land on the selected issue only");
 }
@@ -421,7 +421,7 @@ async fn test_selected_list_must_strip() {
 	63%
 	---
 	- current blocker
-		- nested blocker
+	  - nested blocker
 	---
 	<span foreground="#b8d8b4">[x]</span> ship it
 	<span foreground="#ba6e3d">[.]</span> write the plan
@@ -431,6 +431,6 @@ async fn test_selected_list_must_strip() {
 	63%
 	---
 	- current blocker
-		- nested blocker
+	  - nested blocker
 	"##);
 }

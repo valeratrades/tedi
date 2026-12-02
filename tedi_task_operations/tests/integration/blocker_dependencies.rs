@@ -77,14 +77,14 @@ async fn test_github_only_link_lands_atop_blockers() {
 	let snap_before = read_issue_file(&ctx.resolve_issue_path(&base));
 	insta::assert_snapshot!(format!("{snap_before}\n---\n{}", dependency_calls(&ctx)), @"
 	- [ ] Target <!-- @mock_user https://github.com/o/r/issues/1 -->
-		body
+	  body
 
-		# Blockers
-		- q/x#4
-		- other#3
-		- #2
-		- step one
-		- step two
+	  # Blockers
+	  - q/x#4
+	  - other#3
+	  - #2
+	  - step one
+	  - step two
 
 	---
 	");
@@ -129,11 +129,11 @@ async fn test_linked_issues_missing_locally_are_pulled_from_their_root() {
 	assert!(stored("o", "other", 4).is_some_and(|root| leaf.starts_with(root.parent().unwrap())), "{}", leaf.display());
 	insta::assert_snapshot!(read_issue_file(&stored("q", "x", 9).expect("blocked issue pulled")), @"
 	- [ ] Downstream <!-- @mock_user https://github.com/q/x/issues/9 -->
-		body
+	  body
 
-		# Blockers
-		- o/r#1
-		- tail
+	  # Blockers
+	  - o/r#1
+	  - tail
 	");
 }
 
@@ -186,10 +186,10 @@ async fn test_link_dropped_on_github_leaves_blockers() {
 	let run2 = ctx.github_calls().split_off(calls);
 	insta::assert_snapshot!(format!("{snap_before}\n---\n{}", run2.iter().filter(|c| c.contains("blocked_by(") || c.contains("update_issue_body")).cloned().collect::<Vec<_>>().join("\n")), @"
 	- [ ] Target <!-- @mock_user https://github.com/o/r/issues/1 -->
-		body
+	  body
 
-		# Blockers
-		- step
+	  # Blockers
+	  - step
 
 	---
 	update_issue_body(o, r, 1, <body>)

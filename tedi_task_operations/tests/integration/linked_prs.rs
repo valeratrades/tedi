@@ -47,6 +47,6 @@ async fn linked_prs_persist_with_the_issue() {
 	}
 	//- /o/r/1_-_Task.md
 	- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-		body
+	  body
 	"#);
 }

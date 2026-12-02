@@ -215,7 +215,7 @@ impl TaskView {
 	pub fn render(&self, expansions: &HashMap<String, Expansion>) -> String {
 		self.write(Render {
 			fold: Some(Fold { depth: 0, enclosing: 0 }),
-			..Render::unfolded(expansions, "\t")
+			..Render::unfolded(expansions)
 		})
 	}
 
@@ -264,12 +264,7 @@ impl TaskView {
 	}
 
 	pub fn serialize(&self) -> String {
-		self.write(Render::unfolded(&HashMap::new(), "\t"))
-	}
-
-	/// `serialize` as GitHub holds it: indented by two spaces, as it is shown there.
-	pub fn render_github(&self) -> String {
-		self.write(Render::unfolded(&HashMap::new(), "  "))
+		self.write(Render::unfolded(&HashMap::new()))
 	}
 
 	/// Open-checkbox virtual items that read as new tasks, in document order. Skipped (we descend
@@ -912,7 +907,7 @@ fn collect_homeless(items: &[TaskItem], section: &[String], path: &mut Vec<usize
 				own.checkbox = Some(" ".into()); // the issue is born open; its checkbox named where
 			}
 			let mut block = String::new();
-			serialize_item(&own, Render::unfolded(&HashMap::new(), "\t"), &mut block);
+			serialize_item(&own, Render::unfolded(&HashMap::new()), &mut block);
 			out.push(HomelessTask {
 				id: TaskItemId {
 					section: section.to_vec(),
@@ -954,7 +949,7 @@ fn collect_milestone_bodies(items: &[TaskItem], out: &mut Vec<(MilestoneLink, St
 			}
 			let mut body = String::new();
 			for sec in &children {
-				serialize_section(sec, Render::unfolded(&HashMap::new(), "\t"), &mut body);
+				serialize_section(sec, Render::unfolded(&HashMap::new()), &mut body);
 			}
 			out.push((r#ref.to_milestone_link(), body.trim_matches('\n').to_string()));
 		}
@@ -1053,15 +1048,13 @@ struct Render<'a> {
 	expansions: &'a HashMap<String, Expansion>,
 	fold: Option<Fold>,
 	in_milestone: bool, // expansion is one level: inner milestone refs stay bare links
-	indent: &'static str,
 }
 impl Render<'_> {
-	fn unfolded<'a>(expansions: &'a HashMap<String, Expansion>, indent: &'static str) -> Render<'a> {
+	fn unfolded(expansions: &HashMap<String, Expansion>) -> Render<'_> {
 		Render {
 			expansions,
 			fold: None,
 			in_milestone: false,
-			indent,
 		}
 	}
 
@@ -1127,7 +1120,7 @@ fn serialize_item(item: &TaskItem, r: Render, output: &mut String) {
 			let body = body.write(Render { in_milestone: true, ..inner });
 			if !body.trim().is_empty() {
 				block.push('\n');
-				indent_into(&mut block, &body, r.indent);
+				indent_into(&mut block, &body, "  ");
 			}
 		}
 		None => serialize_plain_item(item, inner, &mut block),
@@ -1137,9 +1130,8 @@ fn serialize_item(item: &TaskItem, r: Render, output: &mut String) {
 			let open = crate::FoldLevel::Level(level.try_into().expect("base is at least 1"));
 			let close = crate::FoldLevel::Level(std::num::NonZeroU8::MIN.saturating_add(outer.enclosing)); // `{{{N` opens every level up to N; this leaves only the enclosing one open
 			output.push_str(&format!(
-				"{title} {}\n{rest}\n{}{}",
+				"{title} {}\n{rest}\n  {}",
 				crate::Marker::FoldStart(open).encode(),
-				r.indent,
 				crate::Marker::FoldEnd(close).encode()
 			));
 		}
@@ -1171,7 +1163,7 @@ fn serialize_plain_item(item: &TaskItem, r: Render, output: &mut String) {
 		for child in &item.children {
 			serialize_section(child, r, &mut child_output);
 		}
-		indent_into(output, &child_output, r.indent);
+		indent_into(output, &child_output, "  ");
 	}
 }
 
@@ -1218,7 +1210,7 @@ mod tests {
 	fn test_parse_serialize_basic_structure() {
 		let content = "# Sprint Goals\nSome description\n\n- [ ] discretionary_engine\n    - [ ] owner/repo#42\n\nFooter text\n";
 		let doc = TaskView::parse(content);
-		insta::assert_snapshot!(doc.serialize(), @"
+		insta::assert_snapshot!(doc.serialize(), @r"
 		# Sprint Goals
 
 		Some description
@@ -1226,7 +1218,7 @@ mod tests {
 		Footer text
 
 		- [ ] discretionary_engine
-			- [ ] owner/repo#42
+		  - [ ] owner/repo#42
 		");
 	}
 
@@ -1249,8 +1241,8 @@ mod tests {
 		let doc = TaskView::parse(content);
 		insta::assert_snapshot!(doc.serialize(), @"
 		- [ ] https://github.com/owner/repo/issues/42
-			# Blockers
-			- task 1
+		  # Blockers
+		  - task 1
 		");
 	}
 
@@ -1267,9 +1259,9 @@ mod tests {
 		let content = "- [ ] discretionary_engine\n    - [ ] #77\n";
 		let mut doc = TaskView::parse(content);
 		doc.resolve_bare_refs(None);
-		insta::assert_snapshot!(doc.serialize(), @"
+		insta::assert_snapshot!(doc.serialize(), @r"
 		- [ ] discretionary_engine
-			- [ ] myowner/discretionary_engine#77
+		  - [ ] myowner/discretionary_engine#77
 		");
 	}
 
@@ -1278,9 +1270,9 @@ mod tests {
 		let content = "- valeratrades/tedi\n    - #80\n";
 		let mut doc = TaskView::parse(content);
 		doc.resolve_bare_refs(None);
-		insta::assert_snapshot!(doc.serialize(), @"
+		insta::assert_snapshot!(doc.serialize(), @r"
 		- valeratrades/tedi
-			- valeratrades/tedi#80
+		  - valeratrades/tedi#80
 		");
 	}
 
@@ -1290,10 +1282,10 @@ mod tests {
 		let content = "- discretionary_engine\n    - tedi\n        - [ ] #80\n";
 		let mut doc = TaskView::parse(content);
 		doc.resolve_bare_refs(None);
-		insta::assert_snapshot!(doc.serialize(), @"
+		insta::assert_snapshot!(doc.serialize(), @r"
 		- discretionary_engine
-			- tedi
-				- [ ] myowner/tedi#80
+		  - tedi
+		    - [ ] myowner/tedi#80
 		");
 	}
 
@@ -1401,15 +1393,15 @@ mod tests {
 	fn test_top_level_items_with_children_padded() {
 		let content = "- [ ] OpenClaw\n\t# Blockers\n\t- wait on Vincent\n- [ ] discretionary_engine\n\t# Blockers\n\t- new protocols\n\t- define interface\n";
 		let doc = TaskView::parse(content);
-		insta::assert_snapshot!(doc.serialize(), @"
+		insta::assert_snapshot!(doc.serialize(), @r"
 		- [ ] OpenClaw
-			# Blockers
-			- wait on Vincent
+		  # Blockers
+		  - wait on Vincent
 
 		- [ ] discretionary_engine
-			# Blockers
-			- new protocols
-			- define interface
+		  # Blockers
+		  - new protocols
+		  - define interface
 		");
 	}
 
@@ -1436,7 +1428,7 @@ mod tests {
 		- [ ] First <!-- @user https://github.com/owner/repo/issues/1 --> <!--{{{3-->
 			# Blockers
 			- task A
-			<!--}}}1-->
+		  <!--}}}1-->
 
 		- [ ] Second <!-- @user https://github.com/owner/repo/issues/2 -->
 
@@ -1469,14 +1461,14 @@ mod tests {
 		# important today
 
 		- [ ] OpenClaw <!--{{{1-->
-			# Blockers
-			- wait on Vincent
-			<!--}}}1-->
+		  # Blockers
+		  - wait on Vincent
+		  <!--}}}1-->
 
 		- [ ] v2_interface <!-- @valeratrades https://github.com/valeratrades/discretionary_engine/issues/77 --> <!--{{{3-->
 			# Blockers
 			- new protocols
-			<!--}}}1-->
+		  <!--}}}1-->
 
 		- [ ] risk <!-- @valeratrades https://github.com/valeratrades/discretionary_engine/issues/78 -->
 		");
@@ -1568,14 +1560,14 @@ mod tests {
 
 		- [ ] OpenClaw
 		  have relevant stuff in tg/general. Also would include probably buying the VPS, as it needs to be able to work fully autonomously
-			# Blockers
-			- wait on Vincent to set up the server
+		  # Blockers
+		  - wait on Vincent to set up the server
 
 		- [ ] discretionary_engine
-			- [ ] https://github.com/valeratrades/discretionary_engine/issues/77
-				# Blockers
-				- new protocols attach options
-				- define the exact new target interface
+		  - [ ] https://github.com/valeratrades/discretionary_engine/issues/77
+		    # Blockers
+		    - new protocols attach options
+		    - define the exact new target interface
 		");
 	}
 
@@ -1624,14 +1616,14 @@ mod tests {
 		let found: Vec<String> = doc.homeless_tasks().into_iter().map(|t| t.block).collect();
 		// OpenClaw (single-word but has blockers) and the two multi-word tasks materialize;
 		// the single-word category header over a ref, single-word childless, and closed items don't.
-		insta::assert_snapshot!(found.join("~~~\n"), @"
+		insta::assert_snapshot!(found.join("~~~\n"), @r"
 		- [ ] OpenClaw
-			# Blockers
-			- wait on Vincent
+		  # Blockers
+		  - wait on Vincent
 		~~~
 		- [ ] some new task
-			# Blockers
-			- first step
+		  # Blockers
+		  - first step
 		~~~
 		- [ ] pay for Tokyo server
 		");
@@ -1736,12 +1728,12 @@ mod tests {
 		- [ ] First <!-- @user https://github.com/o/r/issues/1 -->
 
 		- [ ] big_feature <!-- https://github.com/o/r/milestone/3 --> <!--{{{1-->
-			desc line
+		  desc line
 
-			- [ ] Inner <!-- @user https://github.com/o/r/issues/5 --> <!--{{{4-->
-			  inner body
-				<!--}}}2-->
-			<!--}}}1-->
+		  - [ ] Inner <!-- @user https://github.com/o/r/issues/5 --> <!--{{{4-->
+		    inner body
+		    <!--}}}2-->
+		  <!--}}}1-->
 		");
 	}
 

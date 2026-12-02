@@ -155,17 +155,17 @@ async fn test_reset_discards_local_subissue_modifications() {
 	insta::assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 	//- /o/r/1_-_Grandparent/2_-_Parent/3_-_Child.md
 	- [ ] Child <!-- @mock_user https://github.com/o/r/issues/3 -->
-		child body
+	  child body
 	//- /o/r/1_-_Grandparent/2_-_Parent/__main__.md
 	- [ ] Parent <!-- @mock_user https://github.com/o/r/issues/2 -->
-		original parent body
+	  original parent body
 
-		- [ ] [Child](./3_-_Child.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
+	  - [ ] [Child](./3_-_Child.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
 	//- /o/r/1_-_Grandparent/__main__.md
 	- [ ] Grandparent <!-- @mock_user https://github.com/o/r/issues/1 -->
-		grandparent body
+	  grandparent body
 
-		- [ ] [Parent](./2_-_Parent/__main__.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
+	  - [ ] [Parent](./2_-_Parent/__main__.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
 	");
 
 	assert!(

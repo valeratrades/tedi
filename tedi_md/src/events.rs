@@ -335,20 +335,7 @@ impl Events {
 			}
 		};
 		let parser = Parser::new_ext(content, parser_options());
-		let mut raw: Vec<OwnedEvent> = Vec::new();
-		let mut in_html = false;
-		for e in parser.map(OwnedEvent::from_event) {
-			match &e {
-				OwnedEvent::Start(OwnedTag::HtmlBlock) => in_html = true,
-				OwnedEvent::End(OwnedTagEnd::HtmlBlock) => in_html = false,
-				OwnedEvent::Text(t) if in_html => {
-					assert!(t.trim().is_empty(), "an html block holds Html events alone, got {t:?}");
-					continue; // what a tab indenting an html line leaves past the item's content column
-				}
-				_ => {}
-			}
-			raw.push(e);
-		}
+		let raw: Vec<OwnedEvent> = parser.map(OwnedEvent::from_event).collect();
 
 		// Single pass: detect escaped-checkbox patterns and coerce them.
 		// After Start(Item) [+ optional Start(Paragraph)], detect:
