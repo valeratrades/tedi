@@ -22,7 +22,7 @@ pub async fn load_remote_milestone(link: &MilestoneLink) -> Result<Milestone, gi
 	let mut body = MilestoneBody::parse(milestone.description.as_deref().unwrap_or(""), repo);
 	let assigned_links: Vec<IssueLink> = assigned
 		.iter()
-		.filter(|issue| issue.pull_request.is_none() && !CloseState::is_duplicate_reason(issue.state_reason.as_deref()))
+		.filter(|issue| issue.pull_request.is_none() && !tedi_core::Status::is_duplicate_reason(issue.state_reason.as_deref()))
 		.map(|issue| IssueLink::in_project(repo, issue.number))
 		.collect();
 	body.0.push_nodes(&assigned_links.iter().cloned().map(NodeLink::Issue).collect::<Vec<_>>());

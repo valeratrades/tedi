@@ -147,6 +147,7 @@ impl MockGithubClient {
 				let body = issue.get("body").and_then(|v| v.as_str()).unwrap_or("");
 				let state_str = issue.get("state").and_then(|v| v.as_str()).unwrap_or("open");
 				let state_reason = issue.get("state_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+				let status = issue.get("status").and_then(|v| v.as_str()).map(|s| s.to_string());
 				let owner_login = issue.get("owner_login").and_then(|v| v.as_str()).unwrap_or("mock_user");
 				let milestone = issue.get("milestone").and_then(|v| v.as_u64());
 
@@ -180,6 +181,7 @@ impl MockGithubClient {
 					body: body.to_string(),
 					state: state_str.to_string(),
 					state_reason: state_reason.clone(),
+					status,
 					labels,
 					owner_login: owner_login.to_string(),
 					title_timestamp,
@@ -390,6 +392,7 @@ impl MockGithubClient {
 			body: body.to_string(),
 			state: state.to_string(),
 			state_reason: None,
+			status: None,
 			labels: labels.into_iter().map(|s| s.to_string()).collect(),
 			owner_login: owner_login.to_string(),
 			title_timestamp: timestamp,
@@ -458,7 +461,7 @@ impl MockGithubClient {
 			for i in repo_issues.values() {
 				issues.push(json!({
 					"owner": key.owner, "repo": key.repo, "number": i.number, "title": i.title, "body": i.body,
-					"state": i.state, "state_reason": i.state_reason, "owner_login": i.owner_login, "milestone": i.milestone,
+					"state": i.state, "state_reason": i.state_reason, "status": i.status, "owner_login": i.owner_login, "milestone": i.milestone,
 					"labels": i.labels, "assignees": i.assignees,
 					"title_timestamp": ts(i.title_timestamp), "description_timestamp": ts(i.description_timestamp),
 					"labels_timestamp": ts(i.labels_timestamp), "state_timestamp": ts(i.state_timestamp),
@@ -741,6 +744,16 @@ impl MockGithubClient {
 			user: GithubUser { login: data.owner_login.clone() },
 			state: data.state.clone(),
 			state_reason: data.state_reason.clone(),
+			status: data.status.as_deref().map(|name| crate::github::GithubStatus {
+				name: name.to_string(),
+				category: match name {
+					"Backlog" => "backlog",
+					"Todo" => "planned",
+					"In progress" | "In review" => "started",
+					other => panic!("the mock sets no status {other:?}"),
+				}
+				.to_string(),
+			}),
 			assignees: data.assignees.iter().map(|login| GithubUser { login: login.clone() }).collect(),
 			pull_request: None,
 			html_url: key.link(data.number).to_string(),
@@ -882,6 +895,8 @@ struct MockIssueData {
 	body: String,
 	state: String,
 	state_reason: Option<String>,
+	/// An open one's, by name; a closed one's is its reason's.
+	status: Option<String>,
 	labels: Vec<String>,
 	owner_login: String,
 	/// Timestamp for title changes
@@ -1077,18 +1092,18 @@ impl GithubClient for MockGithubClient {
 	}
 
 	#[instrument(skip_all, fields(issue_number, state))]
-	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &crate::CloseState) -> Result<(), GithubError> {
+	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &crate::Status) -> Result<(), GithubError> {
 		let owner = repo.owner().expect("github repo");
 		let repo_name = repo.repo();
-		let (state, reason) = (state.to_github_state(), state.to_github_state_reason());
+		let (status, reason) = (state.to_github_status(), state.to_github_state_reason());
+		let state = state.to_github_state();
 		tracing::info!(target: "mock_github", owner, repo_name, issue_number, state, "update_issue_state");
-		match reason {
-			Some(reason) => self.log_call(&format!("update_issue_state({owner}, {repo_name}, {issue_number}, {state}/{reason})")),
-			None => self.log_call(&format!("update_issue_state({owner}, {repo_name}, {issue_number}, {state})")),
-		}
+		let set = reason.or(status).expect("an open status is named, a closed one has its reason");
+		self.log_call(&format!("update_issue_state({owner}, {repo_name}, {issue_number}, {state}/{set})"));
 		self.with_issue_mut(repo, issue_number, |issue| {
 			issue.state = state.to_string();
 			issue.state_reason = reason.map(str::to_owned);
+			issue.status = status.map(str::to_owned);
 			issue.state_timestamp = Some(jiff::Timestamp::now());
 		})
 		.inspect(|()| self.persist())
@@ -1180,6 +1195,7 @@ impl GithubClient for MockGithubClient {
 			body: body.to_string(),
 			state: "open".to_string(),
 			state_reason: None,
+			status: Some("Backlog".to_string()),
 			labels: Vec::new(),
 			owner_login: self.login_on(owner)?,
 			title_timestamp: now,
@@ -1574,7 +1590,14 @@ impl GithubClient for MockGithubClient {
 	async fn set_assignees(&self, repo: RepoInfo, issue_number: u64, assignees: &[String]) -> Result<(), GithubError> {
 		let (owner, repo_name) = (repo.owner().expect("github repo"), repo.repo());
 		self.log_call(&format!("set_assignees({owner}, {repo_name}, {issue_number}, {assignees:?})"));
-		self.with_issue_mut(repo, issue_number, |issue| issue.assignees = assignees.to_vec()).inspect(|()| self.persist())
+		self.with_issue_mut(repo, issue_number, |issue| {
+			// GitHub's own: assigning a person moves an issue with no status, or Backlog, to Todo
+			if issue.state == "open" && assignees.iter().any(|a| !issue.assignees.contains(a)) && matches!(issue.status.as_deref(), None | Some("Backlog")) {
+				issue.status = Some("Todo".to_string());
+			}
+			issue.assignees = assignees.to_vec();
+		})
+		.inspect(|()| self.persist())
 	}
 }
 
@@ -1610,7 +1633,7 @@ mod tests {
 		assert_eq!(issue.body, Some("New body".to_string()));
 
 		// Update state
-		client.update_issue_state(repo, 123, &crate::CloseState::Closed).await.unwrap();
+		client.update_issue_state(repo, 123, &crate::Status::Done).await.unwrap();
 		let issue = client.fetch_issue(repo, 123).await.unwrap();
 		assert_eq!(issue.state, "closed");
 	}

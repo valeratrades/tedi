@@ -3,7 +3,7 @@
 //! Tests that nested issues, blockers, and other content survive the
 //! parse -> edit -> serialize -> sync cycle intact.
 
-use tedi_task_operations::CloseState;
+use tedi_task_operations::Status;
 use v_fixtures::FixtureRenderer;
 
 use crate::{
@@ -209,7 +209,7 @@ async fn test_closing_nested_issue_creates_bak_file() {
 	let edited_issue = {
 		let mut initial = initial_issue.clone();
 		let (_, child) = initial.children.iter_mut().next().unwrap();
-		child.contents.state = CloseState::Closed;
+		child.contents.state = Status::Done;
 		initial
 	};
 

@@ -20,7 +20,7 @@ use tracing::{instrument, warn};
 use v_utils::macros::wrap_err;
 
 use crate::{
-	CloseState, Comment, CommentIdentity, Issue, IssueContents, IssueIdentity, IssueIndex, IssueLink, IssueSelector, IssueTimestamps, MAX_LINEAGE_DEPTH, RepoInfo,
+	Comment, CommentIdentity, Issue, IssueContents, IssueIdentity, IssueIndex, IssueLink, IssueSelector, IssueTimestamps, MAX_LINEAGE_DEPTH, RepoInfo, Status,
 	github::{self, FetchedIssue, GithubComment, GithubIssue},
 	sink::{Sink, compute_node_diff},
 	split_blockers,
@@ -58,6 +58,11 @@ pub enum RemoteError {
 	#[leaf]
 	#[error("{rendered}")]
 	Duplicate { rendered: String },
+
+	/// A status tedi has no place for.
+	#[leaf]
+	#[error("{msg}")]
+	Status { msg: String },
 
 	/// GitHub client not available.
 	#[own]
@@ -280,7 +285,7 @@ impl crate::LazyIssue<RemoteSource> for Issue {
 
 		let repo_info = source.link.project();
 		let fetched = source.read(source.link.number()).await?;
-		let filtered: Vec<&github::SubIssue> = fetched.sub_issues.iter().filter(|si| !CloseState::is_duplicate_reason(si.state_reason.as_deref())).collect();
+		let filtered: Vec<&github::SubIssue> = fetched.sub_issues.iter().filter(|si| !Status::is_duplicate_reason(si.state_reason.as_deref())).collect();
 
 		if filtered.is_empty() {
 			return Ok(HashMap::new());
@@ -320,15 +325,14 @@ fn build_contents_from_github(repo: RepoInfo, issue: &GithubIssue, comments: &[G
 		});
 		return Err(RemoteError::new_multiline_title(format!("{report:?}")));
 	}
-	if CloseState::is_duplicate_reason(issue.state_reason.as_deref()) {
+	if Status::is_duplicate_reason(issue.state_reason.as_deref()) {
 		let report = miette::Report::new(Duplicate { repo, number: issue.number });
 		return Err(RemoteError::new_duplicate(format!("{report:?}")));
 	}
 
-	let all_labels: Vec<String> = issue.labels.iter().map(|l| l.name.clone()).collect();
-	let close_state = CloseState::from_github(&issue.state, issue.state_reason.as_deref(), &all_labels);
-	// the `p:` label *is* the state here; leaving it in would also render it in the title line's `(labels)` slot
-	let labels: Vec<String> = all_labels.into_iter().filter(|l| l.parse::<crate::Progress>().is_err()).collect();
+	let status = issue.status.as_ref().map(|s| (s.category.as_str(), s.name.as_str()));
+	let state = Status::from_github(&issue.state, issue.state_reason.as_deref(), status).map_err(|why| RemoteError::new_status(format!("{repo}#{}: {why}", issue.number)))?;
+	let labels: Vec<String> = issue.labels.iter().map(|l| l.name.clone()).collect();
 
 	let raw_body = issue.body.as_deref().unwrap_or(""); //IGNORED_ERROR: GitHub API null body is valid (empty issue)
 	let (body, mut blockers) = split_blockers(raw_body);
@@ -366,19 +370,10 @@ fn build_contents_from_github(repo: RepoInfo, issue: &GithubIssue, comments: &[G
 		title: issue.title.clone(),
 		labels,
 		assignees,
-		state: close_state,
+		state,
 		comments: issue_comments.into(),
 		blockers,
 	})
-}
-
-/// Labels as Github holds them: the issue's own, plus the managed `p:` label carrying a
-/// progress state Github has no slot for. The only outbound label view — `contents.labels`
-/// alone would let a `[ ] → [.]` flip push nothing.
-pub(crate) fn remote_labels(contents: &IssueContents) -> Vec<String> {
-	let mut labels = contents.labels.clone();
-	labels.extend(contents.state.progress_label());
-	labels
 }
 
 //==============================================================================
@@ -404,25 +399,22 @@ impl Sink<Remote> for Issue {
 		if created {
 			let title = &self.contents.title;
 			let body: String = self.body().into();
-			let closed = self.contents.state.is_closed();
 			let parent_index = self.identity.parent_index;
 
 			println!("Creating issue: {title}");
 			let created = gh.create_issue(repo_info, title, &body).await?;
 			println!("Created issue #{}: {}", created.number, created.html_url);
 
-			// Set labels if any
-			let labels = remote_labels(&self.contents);
-			if !labels.is_empty() {
-				gh.set_labels(repo_info, created.number, &labels).await?;
+			if !self.contents.labels.is_empty() {
+				gh.set_labels(repo_info, created.number, &self.contents.labels).await?;
 			}
 
 			if !self.contents.assignees.is_empty() {
 				gh.set_assignees(repo_info, created.number, &self.contents.assignees).await?;
 			}
 
-			// Close if needed
-			if closed {
+			// GitHub opens it in Backlog, or Todo once assigned: `[ ]` takes either
+			if self.contents.state != crate::Status::Backlog {
 				gh.update_issue_state(repo_info, created.number, &self.contents.state).await?;
 			}
 
@@ -471,17 +463,13 @@ impl Sink<Remote> for Issue {
 
 		if diff.labels_changed {
 			println!("Updating issue #{issue_number} labels...");
-			gh.set_labels(repo_info, issue_number, &remote_labels(&self.contents)).await?;
+			gh.set_labels(repo_info, issue_number, &self.contents.labels).await?;
 			changed = true;
 		}
 
-		// Compare at GitHub granularity (open vs closed), not local granularity (Closed vs NotPlanned)
-		let remote_state_changed = match old {
-			Some(old) => self.contents.state.to_github_state() != old.contents.state.to_github_state(),
-			None => false,
-		};
-		if remote_state_changed {
-			println!("Updating issue #{issue_number} state to {}...", self.contents.state.to_github_state());
+		// after the assignees: an assignment moves a Backlog issue to Todo, and the status edited is the one that stands
+		if old.is_some_and(|old| old.contents.state != self.contents.state) {
+			println!("Updating issue #{issue_number} status to [{}]...", self.contents.state.to_checkbox_contents());
 			gh.update_issue_state(repo_info, issue_number, &self.contents.state).await?;
 			changed = true;
 		}
@@ -614,29 +602,17 @@ mod tests {
 		RemoteSource::build(IssueLink::in_project(repo, 1), Some(&[]))
 	}
 
-	/// A `p:` label is the state, not a label: it parses back into `InProgress` and never
-	/// reaches the `(labels)` slot of the title line.
+	/// An open issue's status moves without its open/closed state: it pushes all the same.
 	#[tokio::test]
-	async fn progress_label_parses_back_into_the_state() {
-		let (_client, repo, held) = seeded(vec!["bug", "p:partial"]).await;
-		let issue = Issue::load(source(repo)).await.unwrap();
-		assert_eq!(issue.contents.state, CloseState::InProgress(crate::Progress::Partial));
-		assert_eq!(issue.contents.labels, ["bug"]);
-		drop(held);
-	}
-
-	/// A pure `[ ] → [.]` flip moves neither `contents.labels` nor the GitHub open/closed state,
-	/// so it must still push — as the managed label.
-	#[tokio::test]
-	async fn progress_flip_pushes_the_managed_label() {
+	async fn a_status_flip_pushes_the_status() {
 		let (client, repo, held) = seeded(vec!["bug"]).await;
 		let old = Issue::load(source(repo)).await.unwrap();
 		let mut new = old.clone();
-		new.contents.state = CloseState::InProgress(crate::Progress::Partial);
+		new.contents.state = Status::InProgress;
 
 		client.clear_call_log();
 		assert!(<Issue as Sink<Remote>>::sink(&mut new, Some(&old)).await.unwrap());
-		insta::assert_snapshot!(client.get_call_log().join("\n"), @r#"set_labels(o, r, 1, ["bug", "p:partial"])"#);
+		insta::assert_snapshot!(client.get_call_log().join("\n"), @"update_issue_state(o, r, 1, open/In progress)");
 		drop(held);
 	}
 }

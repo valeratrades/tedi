@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use dioxus::{core::spawn_forever, prelude::*};
 use ev_lib::uikit_dioxus::{Popover, PopoverContent, PopoverTrigger, Spinner, Textarea};
 use tedi_core::{
-	CloseState, IssueLink, PrState, Review, Sprint,
+	IssueLink, PrState, Review, Sprint, Status,
 	board::{Card, Said, Shown, Target},
 	chain::Point,
 	conflict::{CommentEdit, Conflict, Field as EditedField, FieldEdit, list, sides},
@@ -77,7 +77,7 @@ pub(super) fn IssueTab(link: IssueLink) -> Element {
 	ctx.tab_label(Glyph::Issue, &title)
 }
 
-/// Open or closed, closing it, and whose sub-issue it is.
+/// Its status, closing it, and whose sub-issue it is.
 #[component]
 fn Standing(card: Card) -> Element {
 	let ctx = use_context::<Ctx>();
@@ -93,10 +93,9 @@ fn Standing(card: Card) -> Element {
 			},
 			pr.state.to_string(),
 		),
-		(None, CloseState::Closed) => (Glyph::Check, "bg-chart-6/14 text-chart-6", "closed".to_string()),
-		(None, s) if s.is_closed() => (Glyph::Blocker, "bg-secondary text-ink-mid", "closed · not planned".to_string()),
-		(None, CloseState::InProgress(p)) => (Glyph::Issue, "bg-positive/14 text-positive-ink", format!("open · {}", p.to_string().trim_start_matches("p:"))),
-		(None, _) => (Glyph::Issue, "bg-positive/14 text-positive-ink", "open".to_string()),
+		(None, Status::Done) => (Glyph::Check, "bg-chart-6/14 text-chart-6", "done".to_string()),
+		(None, s) if s.is_closed() => (Glyph::Blocker, "bg-secondary text-ink-mid", "not planned".to_string()),
+		(None, s) => (Glyph::Issue, "bg-positive/14 text-positive-ink", s.to_github_status().expect("open").to_lowercase()),
 	};
 	let parent = card.parent.as_ref().and_then(|p| ctx.card(p));
 	rsx! {

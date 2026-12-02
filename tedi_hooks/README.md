@@ -4,7 +4,7 @@ beside its parameters:
 ```toml
 [[buckets]]
 name = "done"
-on_enter = [{ builtin = "close", reason = "completed" }, { lib = "libmine.so", symbol = "my_hook", any = "param" }]
+on_enter = [{ builtin = "status", status = "done" }, { lib = "libmine.so", symbol = "my_hook", any = "param" }]
 
 [[rules]]
 builtin = "on_pr"
@@ -13,8 +13,8 @@ to = "in_review"
 forward_only = true
 ```
 
-Builtins: `on_enter` — `assign_mover`, `close{reason}`, `reopen`, `reject{reason}` (refuses people, never rules);
-rules — `on_pr{state}`, `on_closed{reason}`, `on_reopened`, `closed_for{after}`, each with `to`, `forward_only`
+Builtins: `on_enter` — `assign_mover`, `status{status}`, `reject{reason}` (refuses people, never rules);
+rules — `on_pr{state}`, `on_status{status}`, `closed_for{after}`, each with `to`, `forward_only`
 and `from` (bucket paths it may move out of). Presets in `presets/` are written the same way.
 
 `bottlenecks = "selected"` at the top names the leaf an open issue in the tree of a Bottlenecks is shown no earlier than.

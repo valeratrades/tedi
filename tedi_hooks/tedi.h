@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 // A library built against another version is refused at load.
-#define TEDI_ABI_VERSION 1
+#define TEDI_ABI_VERSION 2
 
 // One call of a hook, opaque to it.
 typedef struct TediCall TediCall;

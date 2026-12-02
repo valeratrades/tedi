@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-	CloseState, Events, IssueLink, LinkedPr, MilestoneLink, NodeLink, PrState, RepoInfo, Review, Sprint, blockers,
+	Events, IssueLink, LinkedPr, MilestoneLink, NodeLink, PrState, RepoInfo, Review, Sprint, Status, blockers,
 	chain::{BadName, GITHUB, Org, Orgs, Point},
 	conflict::{Field, FieldError, unlist},
 	labels::{Scheme, Type},
@@ -24,7 +24,7 @@ pub struct Card {
 	pub title: String,
 	pub labels: Vec<String>,
 	pub assignees: Vec<String>,
-	pub state: CloseState,
+	pub state: Status,
 	/// When it closed; `None` while open, or when GitHub kept no such event.
 	pub closed_at: Option<jiff::Timestamp>,
 	/// Its last change GitHub dated; `None` when it dated none.
@@ -64,7 +64,7 @@ impl Card {
 			}
 			Field::Assignees => self.assignees = unlist(value),
 			Field::State => {
-				self.state = CloseState::from_checkbox(value).map_err(FieldError::State)?;
+				self.state = Status::from_checkbox(value).map_err(FieldError::State)?;
 				match self.open() {
 					true => self.closed_at = None,
 					false => self.rank = None,
@@ -1483,7 +1483,7 @@ mod tests {
 			link: link(n),
 			title: title.into(),
 			assignees: assignees.iter().map(|a| a.to_string()).collect(),
-			state: if open { CloseState::Open } else { CloseState::Closed },
+			state: if open { Status::Backlog } else { Status::Done },
 			closed_at: None,
 			updated: None,
 			created: None,

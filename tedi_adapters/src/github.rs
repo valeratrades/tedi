@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;
 pub use tedi_core::RepoInfo;
-use tedi_core::{CloseState, Sprint, SprintError, labels::Color};
+use tedi_core::{Sprint, SprintError, Status, labels::Color};
 use v_utils::macros::wrap_err;
 
 mod auth;
@@ -27,6 +27,7 @@ fragment Head on Repository {
 const FULL_ISSUE: &str = r#"
 fragment Full on Issue {
 	databaseId number title body url state stateReason updatedAt lastEditedAt createdAt
+	status { name category { key } }
 	author { login }
 	labels(first: 100) { totalCount nodes { name } }
 	assignees(first: 100) { totalCount nodes { login } }
@@ -81,8 +82,8 @@ pub trait GithubClient: Send + Sync {
 	/// Update an issue's title
 	async fn update_issue_title(&self, repo: RepoInfo, issue_number: u64, title: &str) -> Result<(), GithubError>;
 
-	/// Update an issue's state, closed ones with their reason
-	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &CloseState) -> Result<(), GithubError>;
+	/// Update an issue's status: a closed one by closing it with its reason.
+	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &Status) -> Result<(), GithubError>;
 
 	/// Update a comment's body
 	async fn update_comment(&self, repo: RepoInfo, comment_id: u64, body: &str) -> Result<(), GithubError>;
@@ -283,6 +284,11 @@ pub enum GithubError {
 	#[error("GitHub client not initialized. Is the config file missing `github_token` or `github_app`?")]
 	NotInitialized,
 
+	/// A status set where the repo has none: GitHub drops it.
+	#[leaf]
+	#[error("{repo} has no issue statuses: #{number} can't be {status}")]
+	NoStatuses { repo: String, number: u64, status: String },
+
 	/// Generic error (for mocks and other non-HTTP contexts).
 	#[leaf]
 	#[error("{msg}")]
@@ -330,12 +336,20 @@ pub struct GithubIssue {
 	/// Reason for the state (e.g., "completed", "not_planned", "duplicate")
 	/// Only present for closed issues.
 	pub state_reason: Option<String>,
+	/// None where GitHub holds none: an issue from before its repo had statuses.
+	pub status: Option<GithubStatus>,
 	pub assignees: Vec<GithubUser>,
 	/// Present on a pull request: the issues API serves those too.
 	pub pull_request: Option<serde::de::IgnoredAny>,
 	/// Where it lives now: an issue moved since is served from its old address too.
 	pub html_url: String,
 	pub created_at: jiff::Timestamp,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct GithubStatus {
+	pub name: String,
+	pub category: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -768,10 +782,24 @@ impl GithubClient for RealGithubClient {
 		self.patch_json(&url, &serde_json::json!({ "title": title }), "Failed to update issue title").await
 	}
 
-	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &CloseState) -> Result<(), GithubError> {
+	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &Status) -> Result<(), GithubError> {
 		let url = format!("https://api.github.com/repos/{}/{}/issues/{issue_number}", repo.owner().expect("github repo"), repo.repo());
-		let json = serde_json::json!({ "state": state.to_github_state(), "state_reason": state.to_github_state_reason() });
-		self.patch_json(&url, &json, "Failed to update issue state").await
+		let mut json = serde_json::json!({ "state": state.to_github_state(), "state_reason": state.to_github_state_reason() });
+		let Some(status) = state.to_github_status() else {
+			return self.patch_json(&url, &json, "Failed to update issue state").await;
+		};
+		json["status"] = status.into();
+		let res = self.patch(&url).json(&json).send().await?;
+		if !res.status().is_success() {
+			let code = res.status();
+			let body = res.text().await.unwrap_or_default();
+			return Err(GithubError::new_api(code, body, "Failed to update issue status".to_string()));
+		}
+		let updated: GithubIssue = res.json().await?;
+		if updated.status.is_none_or(|s| s.name != status) {
+			return Err(GithubError::new_no_statuses(repo.to_string(), issue_number, status.to_string()));
+		}
+		Ok(())
 	}
 
 	async fn set_labels(&self, repo: RepoInfo, issue_number: u64, labels: &[String]) -> Result<(), GithubError> {
@@ -1502,6 +1530,16 @@ struct Nodes<T> {
 }
 
 #[derive(Deserialize)]
+struct GqlStatus {
+	name: String,
+	category: GqlKey,
+}
+#[derive(Deserialize)]
+struct GqlKey {
+	key: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GqlIssue {
 	database_id: u64,
@@ -1511,6 +1549,7 @@ struct GqlIssue {
 	url: String,
 	state: String,
 	state_reason: Option<String>,
+	status: Option<GqlStatus>,
 	updated_at: jiff::Timestamp,
 	last_edited_at: Option<jiff::Timestamp>,
 	created_at: jiff::Timestamp,
@@ -1592,6 +1631,10 @@ impl GqlIssue {
 				user: self.author.unwrap_or_else(ghost),
 				state: self.state.to_lowercase(),
 				state_reason: self.state_reason.map(|r| r.to_lowercase()),
+				status: self.status.map(|s| GithubStatus {
+					name: s.name,
+					category: s.category.key,
+				}),
 				assignees: self.assignees.whole("assignees", n)?,
 				pull_request: None,
 				html_url: self.url,
@@ -1686,7 +1729,7 @@ impl GithubClient for RetryingGithubClient {
 		retrying!(self.inner.update_issue_title(repo, issue_number, title))
 	}
 
-	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &CloseState) -> Result<(), GithubError> {
+	async fn update_issue_state(&self, repo: RepoInfo, issue_number: u64, state: &Status) -> Result<(), GithubError> {
 		retrying!(self.inner.update_issue_state(repo, issue_number, state))
 	}
 

@@ -15,7 +15,7 @@ use tedi_core::{
 };
 
 use crate::{
-	CloseState, Issue, IssueIndex, IssueLink, IssueSelector, LazyIssue, Milestone, MilestoneLink, RepoInfo, TaskView,
+	Issue, IssueIndex, IssueLink, IssueSelector, LazyIssue, Milestone, MilestoneLink, RepoInfo, Status, TaskView,
 	conflict_resolve::{FieldEdit, check_for_existing_conflict},
 	labels::Scheme,
 	local::{FsReader, GitReader, Local, LocalError, LocalIssueSource, LocalPath, ProjectMeta, States, lock_store},
@@ -441,9 +441,10 @@ pub(crate) fn pr_card(repo: crate::RepoInfo, pr: PullRequest, states: &States, t
 		states: placed(states, pr.number, trees)?,
 		title: pr.title,
 		state: match pr.state {
-			PrState::Draft | PrState::Open => CloseState::Open,
-			PrState::Merged => CloseState::Closed,
-			PrState::Closed => CloseState::NotPlanned,
+			PrState::Draft => Status::InProgress,
+			PrState::Open => Status::InReview,
+			PrState::Merged => Status::Done,
+			PrState::Closed => Status::NotPlanned,
 		},
 		closed_at: pr.closed_at,
 		updated: Some(pr.updated_at),

@@ -193,7 +193,7 @@ impl Sink<LocalFs> for Milestone {
 			number,
 			&MilestoneMeta {
 				title: self.identity.title.clone(),
-				state: self.identity.state.clone(),
+				state: self.identity.state,
 				due_on: self.identity.due_on,
 				timestamps: self.identity.timestamps.clone(),
 				assigned: self.assigned.clone(),

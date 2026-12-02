@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CloseState, Events, Issue, IssueLink, split_blockers};
+use crate::{Events, Issue, IssueLink, Status, split_blockers};
 
 /// A sync that can't settle: each field both sides changed since consensus, every clashing node recorded
 /// to a file of its own for resolution. Blocks only the line of issues those nodes sit on.
@@ -70,7 +70,7 @@ impl Field {
 			Field::Title => issue.contents.title = value.to_string(),
 			Field::Labels => issue.contents.labels = unlist(value),
 			Field::Assignees => issue.contents.assignees = unlist(value),
-			Field::State => issue.contents.state = CloseState::from_checkbox(value).map_err(FieldError::State)?,
+			Field::State => issue.contents.state = Status::from_checkbox(value).map_err(FieldError::State)?,
 			Field::Body => {
 				let (body, blockers) = split_blockers(value);
 				issue.contents.comments.first_mut().expect("`Comments::new` asserts the body leads").body = Events::parse(&body);

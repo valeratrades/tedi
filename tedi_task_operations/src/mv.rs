@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use color_eyre::eyre::{Result, WrapErr, bail};
 
 use crate::{
-	CloseState, CommentIdentity, Events, Issue, IssueIdentity, IssueIndex, IssueLink, IssueSelector, LazyIssue, MilestoneLink, RepoInfo, VirtualIssue, clockify_tracking,
+	CommentIdentity, Events, Issue, IssueIdentity, IssueIndex, IssueLink, IssueSelector, LazyIssue, MilestoneLink, RepoInfo, VirtualIssue, clockify_tracking,
 	local::{Consensus, Local, LocalFs, Picked},
 	open_interactions::{BodyWrite, MilestoneModifier, Modifier, SyncMode, SyncOptions, modify_and_sync_issue, modify_and_sync_milestone},
 	remote::{Remote, RemoteSource},
@@ -230,7 +230,7 @@ async fn recreate(old: &Issue, target: RepoInfo, target_labels: &[String]) -> Re
 			false => format!("\n\ncc {}", assignees.iter().map(|a| format!("@{a}")).collect::<Vec<_>>().join(" ")),
 		};
 		gh.create_comment(source, n, &format!("Moved to {new}{cc}")).await?;
-		gh.update_issue_state(source, n, &CloseState::Duplicate(new.number())).await?;
+		gh.update_issue_state(source, n, &crate::Status::Duplicate(new.number())).await?;
 	}
 	Ok(moved)
 }

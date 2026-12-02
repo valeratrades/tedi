@@ -119,7 +119,7 @@ async fn list_issues(repo: RepoInfo, since: Option<Timestamp>, workflows: &Workf
 		let read: Vec<Arc<FetchedIssue>> = page
 			.issues
 			.into_iter()
-			.filter(|f| !CloseState::is_duplicate_reason(f.issue.state_reason.as_deref()))
+			.filter(|f| !crate::Status::is_duplicate_reason(f.issue.state_reason.as_deref()))
 			.map(Arc::new)
 			.collect();
 

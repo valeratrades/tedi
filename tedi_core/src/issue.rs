@@ -31,116 +31,83 @@ pub enum CommentIdentity {
 
 //,}}}1
 
-/// Progress refinement of an *open* issue. Github has no native slot for these,
-/// so they ride as managed `p:`-prefixed labels, cut on inbound and reattached on outbound.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, strum::Display, strum::EnumString)]
-pub enum Progress {
-	// `serialize` (not `prefix`) so the label reads the same in both directions
-	#[strum(serialize = "p:partial")]
-	Partial,
-	#[strum(serialize = "p:maybe")]
-	Maybe,
-}
-impl Progress {
-	fn to_checkbox(self) -> char {
-		match self {
-			Progress::Partial => '.',
-			Progress::Maybe => '?',
-		}
-	}
-
-	fn from_checkbox(content: &str) -> Option<Self> {
-		match content {
-			"." => Some(Progress::Partial),
-			"?" => Some(Progress::Maybe),
-			_ => None,
-		}
-	}
-}
-
-/// Close state of an issue.
-/// Maps to Github's binary open/closed, but locally supports additional variants.
+/// Where an issue stands: GitHub's issue status. One GitHub holds none for (made before its repo had statuses) is
+/// read off its state, as GitHub's own automations treat it: open is `Backlog`, closed by its reason.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub enum CloseState {
-	/// Issue is open: `- [ ]`
+pub enum Status {
+	/// `- [ ]`
 	#[default]
-	Open,
-	/// Issue is open, with a progress refinement: `- [.]` / `- [?]`
-	InProgress(Progress),
-	/// Issue is closed normally: `- [x]`
-	Closed,
-	/// Issue was closed as not planned: `- [-]`
-	/// Treated same as Closed for storage (embedded with .bak)
+	Backlog,
+	/// `- [>]`
+	Todo,
+	/// `- [.]`
+	InProgress,
+	/// `- [:]`
+	InReview,
+	/// `- [x]`
+	Done,
+	/// `- [-]`
 	NotPlanned,
-	/// Issue is a duplicate of another issue: `- [123]`
-	/// The number references another issue in the same repo.
-	/// These should be removed from local storage entirely.
+	/// `- [123]`: a duplicate of #123 of the same repo; never kept in the store.
 	Duplicate(u64),
 }
-impl CloseState /*{{{1*/ {
-	/// Returns true if the issue is closed (any close variant). `InProgress` is open work.
+impl Status /*{{{1*/ {
 	pub fn is_closed(&self) -> bool {
-		matches!(self, CloseState::Closed | CloseState::NotPlanned | CloseState::Duplicate(_))
+		matches!(self, Status::Done | Status::NotPlanned | Status::Duplicate(_))
 	}
 
-	/// Returns true if this close state means the issue should be removed from local storage
+	/// Returns true if this status means the issue should be removed from local storage
 	pub fn should_remove(&self) -> bool {
-		matches!(self, CloseState::Duplicate(_))
+		matches!(self, Status::Duplicate(_))
 	}
 
-	/// The managed `p:` label carrying this state's progress refinement, if any.
-	pub fn progress_label(&self) -> Option<String> {
-		match self {
-			CloseState::InProgress(p) => Some(p.to_string()),
-			_ => None,
-		}
-	}
-
-	/// Convert to Github API state string
 	pub fn to_github_state(&self) -> &'static str {
-		match self {
-			CloseState::Open | CloseState::InProgress(_) => "open",
-			_ => "closed",
+		match self.is_closed() {
+			true => "closed",
+			false => "open",
 		}
 	}
 
-	/// Convert to Github API state_reason string (for closed issues)
+	/// For closed issues.
 	pub fn to_github_state_reason(&self) -> Option<&'static str> {
 		match self {
-			CloseState::Open | CloseState::InProgress(_) => None,
-			CloseState::Closed => Some("completed"),
-			CloseState::NotPlanned => Some("not_planned"),
-			CloseState::Duplicate(_) => Some("duplicate"),
+			Status::Backlog | Status::Todo | Status::InProgress | Status::InReview => None,
+			Status::Done => Some("completed"),
+			Status::NotPlanned => Some("not_planned"),
+			Status::Duplicate(_) => Some("duplicate"),
 		}
 	}
 
-	/// Create from Github API state, state_reason and the issue's raw label names.
+	/// The status name GitHub sets, for an open one: a closed one is the close reason's, set by closing.
+	pub fn to_github_status(&self) -> Option<&'static str> {
+		match self {
+			Status::Backlog => Some("Backlog"),
+			Status::Todo => Some("Todo"),
+			Status::InProgress => Some("In progress"),
+			Status::InReview => Some("In review"),
+			Status::Done | Status::NotPlanned | Status::Duplicate(_) => None,
+		}
+	}
+
+	/// From GitHub's state, state_reason and status (`(category, name)`: `started` holds two).
 	///
 	/// # Panics
 	/// Panics if state_reason is "duplicate" - duplicates must be filtered before calling this.
-	pub fn from_github(state: &str, state_reason: Option<&str>, labels: &[String]) -> Self {
+	pub fn from_github(state: &str, state_reason: Option<&str>, status: Option<(&str, &str)>) -> Result<Self, String> {
 		assert!(state_reason != Some("duplicate"), "Duplicate issues must be filtered before calling from_github");
-
-		let progress = labels.iter().find_map(|l| l.parse::<Progress>().ok());
-		if progress.is_some() && state != "open" {
-			tracing::warn!("progress label on a closed issue is stale, dropping it");
-		}
-
-		match (state, state_reason) {
-			("open", _) => match progress {
-				Some(p) => CloseState::InProgress(p),
-				None => CloseState::Open,
-			},
-			("closed", Some("not_planned")) => CloseState::NotPlanned,
-			("closed", Some("completed") | None) => CloseState::Closed,
-			("closed", Some(unknown)) => {
-				tracing::warn!("Unknown state_reason '{unknown}', treating as Closed");
-				CloseState::Closed
+		match (state, state_reason, status) {
+			("open", _, None | Some(("backlog", _))) => Ok(Status::Backlog),
+			("open", _, Some(("planned", _))) => Ok(Status::Todo),
+			("open", _, Some(("started", "In progress"))) => Ok(Status::InProgress),
+			("open", _, Some(("started", "In review"))) => Ok(Status::InReview),
+			("open", _, Some((category, name))) => Err(format!("open, with the status {name:?} ({category}), which tedi has no place for")),
+			("closed", Some("not_planned"), _) => Ok(Status::NotPlanned),
+			("closed", Some("completed") | None, _) => Ok(Status::Done),
+			("closed", Some(unknown), _) => {
+				tracing::warn!("Unknown state_reason '{unknown}', treating as Done");
+				Ok(Status::Done)
 			}
-			(unknown, _) => {
-				tracing::warn!("Unknown state '{unknown}', treating as Open");
-				CloseState::Open
-			}
+			(unknown, ..) => Err(format!("the state {unknown:?}, which is neither open nor closed")),
 		}
 	}
 
@@ -151,27 +118,42 @@ impl CloseState /*{{{1*/ {
 
 	/// Parse from checkbox content (the character(s) inside `[ ]`)
 	pub fn from_checkbox(content: &str) -> Result<Self, String> {
-		let content = content.trim();
-		match content {
-			"" | " " => Ok(CloseState::Open),
-			"x" | "X" => Ok(CloseState::Closed),
-			"-" => Ok(CloseState::NotPlanned),
-			s => match Progress::from_checkbox(s) {
-				Some(p) => Ok(CloseState::InProgress(p)),
-				None => s.parse::<u64>().map(CloseState::Duplicate).map_err(|_| s.to_string()),
-			},
+		match content.trim() {
+			"" => Ok(Status::Backlog),
+			">" => Ok(Status::Todo),
+			"." => Ok(Status::InProgress),
+			":" => Ok(Status::InReview),
+			"x" | "X" => Ok(Status::Done),
+			"-" => Ok(Status::NotPlanned),
+			s => s.parse::<u64>().map(Status::Duplicate).map_err(|_| s.to_string()),
 		}
 	}
 
-	/// Convert to checkbox character(s) for serialization
 	pub fn to_checkbox_contents(&self) -> String {
 		match self {
-			CloseState::Open => " ".to_string(),
-			CloseState::InProgress(p) => p.to_checkbox().to_string(),
-			CloseState::Closed => "x".to_string(),
-			CloseState::NotPlanned => "-".to_string(),
-			CloseState::Duplicate(n) => n.to_string(),
+			Status::Backlog => " ".to_string(),
+			Status::Todo => ">".to_string(),
+			Status::InProgress => ".".to_string(),
+			Status::InReview => ":".to_string(),
+			Status::Done => "x".to_string(),
+			Status::NotPlanned => "-".to_string(),
+			Status::Duplicate(n) => n.to_string(),
 		}
+	}
+}
+
+/// A milestone's state: GitHub's, open or closed.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum CloseState {
+	#[default]
+	Open,
+	Closed,
+	/// Gone from GitHub.
+	NotPlanned,
+}
+impl CloseState {
+	pub fn is_closed(&self) -> bool {
+		!matches!(self, CloseState::Open)
 	}
 }
 
@@ -608,7 +590,7 @@ pub struct IssueContents {
 	pub labels: Vec<String>,
 	/// Logins, sorted: GitHub holds a set.
 	pub assignees: Vec<String>,
-	pub state: CloseState,
+	pub state: Status,
 	pub comments: Comments,
 	pub blockers: Blockers,
 }
@@ -727,7 +709,7 @@ impl Issue /*{{{1*/ {
 			}
 		}
 		fn walk<'a>(issue: &'a Issue, completed_ancestors: &mut Vec<&'a Issue>, violations: &mut Vec<String>) {
-			let completed = issue.contents.state == CloseState::Closed;
+			let completed = issue.contents.state == Status::Done;
 			if !issue.contents.state.is_closed() {
 				violations.extend(
 					completed_ancestors
@@ -1663,7 +1645,7 @@ impl From<Issue> for HollowIssue {
 /// The `- [state] (labels) Title <!-- marker -->` line — the one-line header of every
 /// issue item, in both single-file and embedded forms.
 pub(crate) struct TitleLine {
-	state: CloseState,
+	state: Status,
 	labels: Vec<String>,
 	assignees: Vec<String>,
 	title: String,
@@ -1727,7 +1709,7 @@ impl TitleLine {
 			OwnedEvent::CheckBox(inner) => {
 				pos += 1;
 				let needle = format!("[{inner}]");
-				CloseState::from_checkbox(inner).map_err(|content| ParseError::invalid_checkbox(ctx.named_source(), ctx.find_line_span(&needle, 1), content))?
+				Status::from_checkbox(inner).map_err(|content| ParseError::invalid_checkbox(ctx.named_source(), ctx.find_line_span(&needle, 1), content))?
 			}
 			_ => return Err(ParseError::invalid_title(ctx.named_source(), ctx.line_span(1), "missing checkbox".into())),
 		};
@@ -1945,105 +1927,58 @@ mod tests {
 	}
 
 	#[test]
-	fn test_close_state_from_checkbox() {
-		let cases = [" ", "", ".", "?", "x", "X", "-", "123", "42", "invalid"];
-		let results: Vec<_> = cases.iter().map(|c| format!("{c:?} => {:?}", CloseState::from_checkbox(c))).collect();
+	fn test_status_from_checkbox() {
+		let cases = [" ", "", ">", ".", ":", "?", "x", "X", "-", "123", "invalid"];
+		let results: Vec<_> = cases.iter().map(|c| format!("{c:?} => {:?}", Status::from_checkbox(c))).collect();
 		insta::assert_snapshot!(results.join("\n"), @r#"
-		" " => Ok(Open)
-		"" => Ok(Open)
-		"." => Ok(InProgress(Partial))
-		"?" => Ok(InProgress(Maybe))
-		"x" => Ok(Closed)
-		"X" => Ok(Closed)
+		" " => Ok(Backlog)
+		"" => Ok(Backlog)
+		">" => Ok(Todo)
+		"." => Ok(InProgress)
+		":" => Ok(InReview)
+		"?" => Err("?")
+		"x" => Ok(Done)
+		"X" => Ok(Done)
 		"-" => Ok(NotPlanned)
 		"123" => Ok(Duplicate(123))
-		"42" => Ok(Duplicate(42))
 		"invalid" => Err("invalid")
 		"#);
 	}
 
 	#[test]
-	fn test_close_state_to_checkbox() {
+	fn test_status_projections() {
 		let cases = [
-			CloseState::Open,
-			CloseState::InProgress(Progress::Partial),
-			CloseState::InProgress(Progress::Maybe),
-			CloseState::Closed,
-			CloseState::NotPlanned,
-			CloseState::Duplicate(123),
+			Status::Backlog,
+			Status::Todo,
+			Status::InProgress,
+			Status::InReview,
+			Status::Done,
+			Status::NotPlanned,
+			Status::Duplicate(123),
 		];
-		let results: Vec<_> = cases.iter().map(|s| format!("{s:?} => {:?}", s.to_checkbox_contents())).collect();
+		let results: Vec<_> = cases
+			.iter()
+			.map(|s| {
+				format!(
+					"{s:?} => [{}] closed:{} remove:{} {}/{:?}/{:?}",
+					s.to_checkbox_contents(),
+					s.is_closed(),
+					s.should_remove(),
+					s.to_github_state(),
+					s.to_github_state_reason(),
+					s.to_github_status()
+				)
+			})
+			.collect();
 		insta::assert_snapshot!(results.join("\n"), @r#"
-		Open => " "
-		InProgress(Partial) => "."
-		InProgress(Maybe) => "?"
-		Closed => "x"
-		NotPlanned => "-"
-		Duplicate(123) => "123"
+		Backlog => [ ] closed:false remove:false open/None/Some("Backlog")
+		Todo => [>] closed:false remove:false open/None/Some("Todo")
+		InProgress => [.] closed:false remove:false open/None/Some("In progress")
+		InReview => [:] closed:false remove:false open/None/Some("In review")
+		Done => [x] closed:true remove:false closed/Some("completed")/None
+		NotPlanned => [-] closed:true remove:false closed/Some("not_planned")/None
+		Duplicate(123) => [123] closed:true remove:true closed/Some("duplicate")/None
 		"#);
-	}
-
-	#[test]
-	fn test_close_state_is_closed() {
-		let cases = [
-			CloseState::Open,
-			CloseState::InProgress(Progress::Partial),
-			CloseState::InProgress(Progress::Maybe),
-			CloseState::Closed,
-			CloseState::NotPlanned,
-			CloseState::Duplicate(123),
-		];
-		let results: Vec<_> = cases.iter().map(|s| format!("{s:?} => {}", s.is_closed())).collect();
-		insta::assert_snapshot!(results.join("\n"), @"
-		Open => false
-		InProgress(Partial) => false
-		InProgress(Maybe) => false
-		Closed => true
-		NotPlanned => true
-		Duplicate(123) => true
-		");
-	}
-
-	#[test]
-	fn test_close_state_should_remove() {
-		let cases = [
-			CloseState::Open,
-			CloseState::InProgress(Progress::Partial),
-			CloseState::InProgress(Progress::Maybe),
-			CloseState::Closed,
-			CloseState::NotPlanned,
-			CloseState::Duplicate(123),
-		];
-		let results: Vec<_> = cases.iter().map(|s| format!("{s:?} => {}", s.should_remove())).collect();
-		insta::assert_snapshot!(results.join("\n"), @"
-		Open => false
-		InProgress(Partial) => false
-		InProgress(Maybe) => false
-		Closed => false
-		NotPlanned => false
-		Duplicate(123) => true
-		");
-	}
-
-	#[test]
-	fn test_close_state_to_github_state() {
-		let cases = [
-			CloseState::Open,
-			CloseState::InProgress(Progress::Partial),
-			CloseState::InProgress(Progress::Maybe),
-			CloseState::Closed,
-			CloseState::NotPlanned,
-			CloseState::Duplicate(123),
-		];
-		let results: Vec<_> = cases.iter().map(|s| format!("{s:?} => {}", s.to_github_state())).collect();
-		insta::assert_snapshot!(results.join("\n"), @"
-		Open => open
-		InProgress(Partial) => open
-		InProgress(Maybe) => open
-		Closed => closed
-		NotPlanned => closed
-		Duplicate(123) => closed
-		");
 	}
 
 	#[test]
@@ -2299,10 +2234,10 @@ mod tests {
 		let initial = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [ ] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let updated = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [x] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let initial_vi = VirtualIssue::parse(initial, PathBuf::from("test.md")).unwrap();
-		assert_eq!(initial_vi[2].contents.state, CloseState::Open);
+		assert_eq!(initial_vi[2].contents.state, Status::Backlog);
 		let updated_vi = VirtualIssue::parse(updated, PathBuf::from("test.md")).unwrap();
 		// child should transition to Closed
-		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"Closed");
+		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"Done");
 	}
 
 	#[test]
@@ -2310,7 +2245,7 @@ mod tests {
 		let initial = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [ ] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let updated = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [-] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let initial_vi = VirtualIssue::parse(initial, PathBuf::from("test.md")).unwrap();
-		assert_eq!(initial_vi[2].contents.state, CloseState::Open);
+		assert_eq!(initial_vi[2].contents.state, Status::Backlog);
 		let updated_vi = VirtualIssue::parse(updated, PathBuf::from("test.md")).unwrap();
 		// child should transition to NotPlanned
 		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"NotPlanned");
@@ -2321,7 +2256,7 @@ mod tests {
 		let initial = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [ ] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let updated = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [99] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let initial_vi = VirtualIssue::parse(initial, PathBuf::from("test.md")).unwrap();
-		assert_eq!(initial_vi[2].contents.state, CloseState::Open);
+		assert_eq!(initial_vi[2].contents.state, Status::Backlog);
 		let updated_vi = VirtualIssue::parse(updated, PathBuf::from("test.md")).unwrap();
 		// child should transition to Duplicate(99)
 		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"Duplicate(99)");
@@ -2332,10 +2267,10 @@ mod tests {
 		let initial = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [x] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let updated = "- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  - [ ] Child <!--sub https://github.com/owner/repo/issues/2 -->\n\n    Child body\n";
 		let initial_vi = VirtualIssue::parse(initial, PathBuf::from("test.md")).unwrap();
-		assert_eq!(initial_vi[2].contents.state, CloseState::Closed);
+		assert_eq!(initial_vi[2].contents.state, Status::Done);
 		let updated_vi = VirtualIssue::parse(updated, PathBuf::from("test.md")).unwrap();
 		// child should transition to Open
-		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"Open");
+		insta::assert_snapshot!(format!("{:?}", updated_vi[2].contents.state), @"Backlog");
 	}
 
 	#[test]

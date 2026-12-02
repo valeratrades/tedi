@@ -26,13 +26,13 @@ GITHUB                                       │  what the boundary makes of it
 ─────────────────────────────────────────────┼───────────────────────────────────────────────────
 GQL issue (one read, `FULL_ISSUE`)           │
     title                                    │  IssueContents.title
-    labels                                   │  IssueContents.labels, minus the `p:` ones
-    state         OPEN | CLOSED              │  ┐ CloseState::from_github
-    stateReason   COMPLETED | NOT_PLANNED |  │  │   → Open | InProgress | Closed | NotPlanned
-                  DUPLICATE  (lowercased)    │  │ `p:partial` / `p:maybe` are no GitHub concept
-    labels        p:*                        │  ┘ either: they ride as labels, are cut here, and
-                                             │    `remote_labels` reattaches them on the way out.
-                                             │    On a closed issue one is stale — dropped, warned.
+    labels                                   │  IssueContents.labels
+    state         OPEN | CLOSED              │  ┐ Status::from_github
+    stateReason   COMPLETED | NOT_PLANNED |  │  │   → Backlog | Todo | InProgress | InReview
+                  DUPLICATE  (lowercased)    │  │     | Done | NotPlanned
+    status        { name, category } | null  │  ┘ an open one by its status, `started` split by
+                                             │    name; none reads as Backlog, a closed one by its
+                                             │    reason. A status it has no place for: an error.
     body          "" read as none            │  split_blockers → (body text, Blockers)
                                              │    `# Blockers` is no GitHub concept: it rides the
                                              │    tail of the body, is cut here, and `body()`
@@ -98,7 +98,7 @@ A connection is read whole or the read fails: one cut at its page would read as 
   edge(<gh>, <kids>, "->", label: [sub-issues], label-size: 7pt),
 
   node((-1.4, 2.4), align(center)[`IssueLink` \ `IssueIndex`], name: <link>),
-  node((0, 2.4), align(center)[`CloseState::from_github` \ `split_blockers`], name: <pure>),
+  node((0, 2.4), align(center)[`Status::from_github` \ `split_blockers`], name: <pure>),
   node((1.5, 2.4), align(center)[recurse \ #text(7pt)[`duplicate` dropped]], name: <rec>),
 
   edge(<id>, <link>, "->"),
@@ -124,7 +124,8 @@ sink(&mut self, old: Option<&Issue>)
   is_local  (pending)   ─▶ POST issues                   creation comes first: everything under it
                            POST labels        if any     needs the number, and the child sink needs
                            set_assignees      if any
-                           PATCH state        if closed   it to root the children's parent_index
+                           PATCH status       unless [ ]  it to root the children's parent_index;
+                                                         [ ] is GitHub's own: Backlog, Todo assigned
                            POST sub_issues    if parented
                            identity becomes linked
   body() != old.body()  ─▶ PATCH issues/{n} { body }     the whole body, text and blockers together
@@ -132,21 +133,20 @@ sink(&mut self, old: Option<&Issue>)
      vs held links         dependencies/blocked_by       old's `blocked_by`. The set GitHub then
                                                          holds becomes self's `blocked_by`, for the
                                                          local sink after to persist
-  remote_labels()       ─▶ PATCH issues/{n} { labels }   labels + the state's `p:` label; compared
-                                                         over the same view, since a `[ ] → [.]`
-                                                         flip moves nothing else
+  labels                ─▶ PATCH issues/{n} { labels }
   assignees             ─▶ DELETE / POST                  the add/remove endpoints, not a PATCH: one
                            issues/{n}/assignees          login the repo can't take is dropped there,
                                                          where a PATCH would reject the whole set
-  to_github_state()     ─▶ PATCH issues/{n} { state }    compared at GitHub's granularity, so the
-                                                         local Closed / NotPlanned split does not
-                                                         travel, and InProgress reads as open
+  state                 ─▶ PATCH issues/{n}              after the assignees, whose assigning moves
+                           { state, state_reason,        Backlog to Todo: the status edited stands.
+                             status }                    An open one names its status, a closed one
+                                                         its reason; a status GitHub drops (no
+                                                         statuses in the repo) is an error
   comments, pending     ─▶ POST comments, one at a time  sequential: GitHub orders by creation
   comments, changed     ─▶ PATCH comments/{id}           skipped unless the current user wrote it
   comments, dropped     ─▶ DELETE comments/{id}
   children              ─▶ recurse against old.children[selector]
 
-  `state_reason` rides along with the state, but a Closed ↔ NotPlanned switch alone makes no call.
 ```
 
 #align(center, diagram(

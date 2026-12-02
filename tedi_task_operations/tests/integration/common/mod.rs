@@ -558,6 +558,9 @@ impl TestContext {
 					if let Some(reason) = &i.state_reason {
 						json["state_reason"] = serde_json::Value::String(reason.clone());
 					}
+					if let Some(status) = &i.status {
+						json["status"] = serde_json::Value::String(status.clone());
+					}
 					if let Some((_, number, ..)) = state
 						.remote_milestones
 						.iter()
@@ -1392,6 +1395,7 @@ fn add_issue_recursive(state: &mut GitState, repo_info: tedi_task_operations::Re
 		body: issue.body().into(),
 		state: issue.contents.state.to_github_state().to_string(),
 		state_reason: issue.contents.state.to_github_state_reason().map(|s| s.to_string()),
+		status: issue.contents.state.to_github_status().map(|s| s.to_string()),
 		labels: issue.contents.labels.clone(),
 		assignees: issue.contents.assignees.clone(),
 		owner_login: issue_owner_login,
@@ -1474,6 +1478,7 @@ struct MockIssue {
 	body: String,
 	state: String,
 	state_reason: Option<String>,
+	status: Option<String>,
 	labels: Vec<String>,
 	assignees: Vec<String>,
 	owner_login: String,

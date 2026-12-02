@@ -55,7 +55,7 @@ pub trait Sink<S> {
 pub struct IssueDiff {
 	/// Issue body changed (first comment)
 	pub body_changed: bool,
-	/// Issue state (open/closed) changed
+	/// Issue status changed
 	pub state_changed: bool,
 	/// Issue title changed
 	pub title_changed: bool,
@@ -129,8 +129,7 @@ pub fn compute_node_diff(new: &Issue, old: Option<&Issue>) -> IssueDiff {
 	// Compare title
 	diff.title_changed = new.contents.title != old.contents.title;
 
-	// Compare labels as GitHub holds them: a `[ ] → [.]` flip moves only the managed `p:` label
-	diff.labels_changed = crate::remote::remote_labels(&new.contents) != crate::remote::remote_labels(&old.contents);
+	diff.labels_changed = new.contents.labels != old.contents.labels;
 
 	// Compare comments (skip first which is body)
 	let old_comments: HashMap<u64, &Comment> = old.contents.comments.iter().skip(1).filter_map(|c| c.id().map(|id| (id, c))).collect();
@@ -190,7 +189,7 @@ pub fn compute_node_diff(new: &Issue, old: Option<&Issue>) -> IssueDiff {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{Blockers, CloseState, Comments, Events, IssueContents, IssueIdentity, IssueIndex, IssueLink, IssueTimestamps, RepoInfo};
+	use crate::{Blockers, Comments, Events, IssueContents, IssueIdentity, IssueIndex, IssueLink, IssueTimestamps, RepoInfo, Status};
 
 	fn make_issue(title: &str, number: Option<u64>) -> Issue {
 		let parent_index = IssueIndex::repo_only(RepoInfo::new("o", "r"));
@@ -208,7 +207,7 @@ mod tests {
 				title: title.to_string(),
 				labels: vec![],
 				assignees: vec![],
-				state: CloseState::Open,
+				state: Status::Backlog,
 				comments: Comments::new(vec![Comment {
 					identity: CommentIdentity::Body,
 					body: Events::parse("body"),
@@ -255,7 +254,7 @@ mod tests {
 	fn test_compute_node_diff_state_changed() {
 		let old = make_issue("Root", Some(1));
 		let mut new = make_issue("Root", Some(1));
-		new.contents.state = CloseState::Closed;
+		new.contents.state = Status::Done;
 
 		let diff = compute_node_diff(&new, Some(&old));
 

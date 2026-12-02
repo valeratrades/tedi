@@ -58,17 +58,20 @@ Order is fixed: title · body · comments · `# Blockers` · child links.
 
 `- [state] (labels) Title <!-- marker -->`
 
+The state is GitHub's issue status:
+
 | state   | means                          |
 |---------|--------------------------------|
-| `[ ]`   | open                           |
-| `[.]`   | partial — work started         |
-| `[?]`   | maybe — may not be worth doing |
-| `[x]`   | closed, done                   |
-| `[-]`   | closed, not planned            |
+| `[ ]`   | open, Backlog                  |
+| `[>]`   | open, Todo                     |
+| `[.]`   | open, In progress              |
+| `[:]`   | open, In review                |
+| `[x]`   | closed, Done                   |
+| `[-]`   | closed, Not planned            |
 | `[123]` | duplicate of #123              |
 
-`[.]`/`[?]` ride GitHub as the managed labels `p:partial`/`p:maybe` — set the checkbox,
-never the label. Other labels go in `(a, b) ` before the title, comma-separated.
+GitHub moves Backlog to Todo when someone is assigned. Labels go in `(a, b) ` before the
+title, comma-separated.
 
 | marker                       | means                                                |
 |------------------------------|------------------------------------------------------|
@@ -190,8 +193,8 @@ selected.md  (opens beside a planning sprint: what you have picked up, off the h
   inherits the milestone's owner. A parent item still overrides both.
 - A new open line becomes an issue on save. Name its repo in the checkbox: `- [repo] Title`
   (owner: the milestone's, else yours) or `- [owner/repo] Title`. Unnamed, it lands in its
-  milestone's repo, or turns virtual (local-only) when it has none. `x`, `-`, `.`, `?` and
-  numbers stay close states, so a repo named like one needs its owner.
+  milestone's repo, or turns virtual (local-only) when it has none. `x`, `-`, `>`, `.`, `:` and
+  numbers stay states, so a repo named like one needs its owner.
 
 While you edit a sprint, each issue ref is expanded in place into that issue's exact file
 bytes, wrapped in `<!--{{{1-->` / `<!--}}}1-->` folds. Edit it there as you would its own

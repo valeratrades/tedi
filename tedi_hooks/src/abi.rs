@@ -1,7 +1,7 @@
 //! The C ABI a hook library speaks. `tedi.h` is generated from this file.
 
 /// A library built against another version is refused at load.
-pub const TEDI_ABI_VERSION: u32 = 1;
+pub const TEDI_ABI_VERSION: u32 = 2;
 
 /// UTF-8, not NUL-terminated. Handed out by the host, it lives until the hook returns; handed in, the
 /// host copies it before returning.

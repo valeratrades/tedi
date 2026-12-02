@@ -163,7 +163,7 @@ impl Milestone {
 			self.identity.title = other.identity.title.clone();
 		}
 		if takes_other(state, s.state, o.state) {
-			self.identity.state = other.identity.state.clone();
+			self.identity.state = other.identity.state;
 		}
 		if takes_other(due_on, s.due_on, o.due_on) {
 			self.identity.due_on = other.identity.due_on;

@@ -963,7 +963,7 @@ fn collect_milestone_bodies(items: &[TaskItem], out: &mut Vec<(MilestoneLink, St
 
 fn is_new_task(item: &TaskItem) -> bool {
 	let Some(checkbox) = &item.checkbox else { return false };
-	if !matches!(crate::CloseState::from_checkbox(checkbox), Ok(crate::CloseState::Open)) && named_repo(checkbox).is_none() {
+	if !crate::Status::from_checkbox(checkbox).is_ok_and(|s| !s.is_closed()) && named_repo(checkbox).is_none() {
 		return false;
 	}
 	let TaskContent::Virtual(events) = &item.content else { return false };
@@ -985,9 +985,9 @@ fn is_new_task(item: &TaskItem) -> bool {
 	})
 }
 
-/// The repo a new task's checkbox names: `[repo]` or `[owner/repo]`. Close states (`x`, `-`, `.`, `?`, numbers) win.
+/// The repo a new task's checkbox names: `[repo]` or `[owner/repo]`. Statuses (`x`, `-`, `>`, `.`, `:`, numbers) win.
 fn named_repo(checkbox: &str) -> Option<(Option<String>, String)> {
-	if crate::CloseState::from_checkbox(checkbox).is_ok() {
+	if crate::Status::from_checkbox(checkbox).is_ok() {
 		return None;
 	}
 	let valid = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));

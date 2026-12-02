@@ -70,7 +70,7 @@ impl Sink<LocalFs> for Issue {
 ))]
 fn sink_issue_node<R: LocalReader>(new: &Issue, maybe_old: Option<&Issue>, reader: &R) -> Result<bool, LocalFsSinkError> {
 	// Duplicate issues self-eliminate: remove local files instead of writing
-	if let crate::CloseState::Duplicate(dup_of) = new.contents.state {
+	if let crate::Status::Duplicate(dup_of) = new.contents.state {
 		info!(issue = ?new.git_id(), duplicate_of = dup_of, "Removing duplicate issue from local storage");
 		return remove_issue_files(new, reader);
 	}

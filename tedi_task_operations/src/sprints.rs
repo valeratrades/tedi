@@ -15,7 +15,7 @@ use tedi_core::Sprint;
 use tedi_utils::search::{Candidate, SearchKind};
 
 use crate::{
-	CloseState, HollowIssue, Issue, IssueIdentity, IssueIndex, IssueLink, LazyIssue, Milestone, MilestoneBody, MilestoneLink, NodeLink, RepoInfo, TaskView, VirtualIssue,
+	HollowIssue, Issue, IssueIdentity, IssueIndex, IssueLink, LazyIssue, Milestone, MilestoneBody, MilestoneLink, NodeLink, RepoInfo, Status, TaskView, VirtualIssue,
 	clockify_tracking::{self, HaltArgs, ResumeArgs},
 	github::GithubError,
 	local::{Consensus, FsReader, Local, LocalFs},
@@ -267,7 +267,7 @@ pub async fn sync_embedded_issue_changes(buffers: &[String], mode: SyncMode) -> 
 	}
 
 	// An expanded child's state is also rendered on its link line inside its parent's block: one more copy of it.
-	let mut states: HashMap<IssueIndex, CloseState> = HashMap::new();
+	let mut states: HashMap<IssueIndex, Status> = HashMap::new();
 	for (link, issue, copies) in &blocks {
 		let index = issue.full_index();
 		let in_parents = blocks.iter().flat_map(|(_, parent, parent_copies)| {
@@ -552,7 +552,7 @@ pub(crate) enum NoSprint {
 }
 
 /// Descendants that are blocks of the same buffer take their state from there, not from disk.
-fn overlay_states(issue: &mut Issue, states: &HashMap<IssueIndex, CloseState>) {
+fn overlay_states(issue: &mut Issue, states: &HashMap<IssueIndex, Status>) {
 	for child in issue.children.values_mut() {
 		if let Some(state) = states.get(&child.full_index()) {
 			child.contents.state = state.clone();
@@ -564,18 +564,25 @@ fn overlay_states(issue: &mut Issue, states: &HashMap<IssueIndex, CloseState>) {
 /// One `[state] title` line per must of the active sprint, in document order, followed by its
 /// completion. `None` for urgent, which is no collection of musts, and for an empty sprint.
 ///
-/// Completion weighs `[x]` full and `[.]` half over the items that are still on the table; `[-]`
+/// Completion weighs `[x]` full and `[.]`/`[:]` half over the items that are still on the table; `[-]`
 /// and `[N]` were taken off it, so they leave the denominator entirely. With nothing left in it
 /// there is no completion to report and the line is omitted.
 fn must_strip(markup: bool) -> Result<Option<String>> {
 	let Some(active) = Selected::load().active().filter(|a| a.key != URGENT_KEY) else {
 		return Ok(None);
 	};
-	let mut states: Vec<(crate::CloseState, String)> = Vec::new();
+	let mut states: Vec<(Status, String)> = Vec::new();
 	for node in active.view.nodes() {
 		states.extend(match node {
 			NodeLink::Issue(link) => crate::selection::link_local(&link).map(|vi| (vi.contents.state, vi.contents.title)),
-			NodeLink::Milestone(link) => Local::load_milestone(&link, &FsReader)?.map(|m| (m.identity.state, m.identity.title)),
+			NodeLink::Milestone(link) => Local::load_milestone(&link, &FsReader)?.map(|m| {
+				let state = match m.identity.state {
+					tedi_core::CloseState::Open => Status::Backlog,
+					tedi_core::CloseState::Closed => Status::Done,
+					tedi_core::CloseState::NotPlanned => Status::NotPlanned,
+				};
+				(state, m.identity.title)
+			}),
 		});
 	}
 	if states.is_empty() {
@@ -598,15 +605,14 @@ fn must_strip(markup: bool) -> Result<Option<String>> {
 	Ok(Some(out.trim_end_matches('\n').to_string()))
 }
 
-/// A must's contribution to the completion, counted in halves so a `[.]` is exact.
+/// A must's contribution to the completion, counted in halves so a started one is exact.
 /// `None` — the item is off the table and leaves the denominator with it.
-fn weight(state: &crate::CloseState) -> Option<u32> {
-	use crate::CloseState as S;
+fn weight(state: &Status) -> Option<u32> {
 	match state {
-		S::Closed => Some(2),
-		S::InProgress(tedi_core::Progress::Partial) => Some(1),
-		S::Open | S::InProgress(tedi_core::Progress::Maybe) => Some(0),
-		S::NotPlanned | S::Duplicate(_) => None,
+		Status::Done => Some(2),
+		Status::InProgress | Status::InReview => Some(1),
+		Status::Backlog | Status::Todo => Some(0),
+		Status::NotPlanned | Status::Duplicate(_) => None,
 	}
 }
 

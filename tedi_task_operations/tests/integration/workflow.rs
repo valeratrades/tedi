@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use tedi_core::{PrState, PullRequest};
+use tedi_core::{PrState, PullRequest, Status};
 
 use crate::common::{
 	RunOutput, Seed, TestContext,
@@ -57,7 +57,7 @@ fn place(held: Option<&str>, checkbox: &str, prs: &[&str], closed_days_ago: Opti
 	let ctx = TestContext::build();
 	configure(&ctx, KANBAN);
 	let line = ISSUE.replacen("[ ]", &format!("[{checkbox}]"), 1);
-	let closed = checkbox != " ";
+	let closed = Status::from_checkbox(checkbox).unwrap().is_closed();
 	let issue = ctx.remote(&parse_virtual(&line), (!closed || closed_days_ago.is_some()).then(|| Seed::new(0)));
 	for (i, state) in prs.iter().enumerate() {
 		ctx.remote_pr(&issue, &format!("https://github.com/o/r/pull/{}", 10 + i), state);
@@ -69,19 +69,25 @@ fn place(held: Option<&str>, checkbox: &str, prs: &[&str], closed_days_ago: Opti
 	states(&ctx, "o/r")
 }
 
-/// Every case the stage derivation held, now rules on a pull.
+/// GitHub's status places the card; pull requests GitHub didn't move it by, and a week closed, refine it.
 #[test]
-fn kanban_places_what_the_stages_derived() {
+fn kanban_follows_the_status_github_holds() {
 	type Case = (Option<&'static str>, &'static str, &'static [&'static str], Option<i64>);
-	let cases: [Case; 12] = [
+	let cases: [Case; 18] = [
 		(None, " ", &[], None),
 		(Some("icebox"), " ", &[], None),
-		(Some("selected"), " ", &[], None),
+		(Some("selected"), ">", &[], None),
+		(Some("in_progress"), ".", &[], None),
+		(None, ">", &[], None),
+		(Some("icebox"), ">", &[], None),
+		(Some("triage"), ".", &[], None),
+		(Some("selected"), ":", &[], None),
 		(Some("in_progress"), " ", &[], None),
-		(Some("selected"), " ", &["draft"], None),
-		(Some("in_progress"), " ", &["draft", "open"], None),
+		(Some("done"), " ", &[], None),
+		(Some("selected"), ">", &["draft"], None),
+		(Some("in_progress"), ".", &["draft", "open"], None),
 		(None, " ", &["closed", "merged"], None),
-		(Some("in_review"), " ", &["closed"], None),
+		(Some("in_review"), ":", &["closed"], None),
 		(Some("in_progress"), "x", &["open"], Some(1)),
 		(None, "-", &[], Some(1)),
 		(None, "x", &[], Some(8)),
@@ -97,12 +103,18 @@ fn kanban_places_what_the_stages_derived() {
 	insta::assert_snapshot!(out.join("\n"), @r#"
 	None [ ] prs [] closed None days ago → (intake)
 	Some("icebox") [ ] prs [] closed None days ago → {"kanban":{"1":"icebox"}}
-	Some("selected") [ ] prs [] closed None days ago → {"kanban":{"1":"selected"}}
-	Some("in_progress") [ ] prs [] closed None days ago → {"kanban":{"1":"in_progress"}}
-	Some("selected") [ ] prs ["draft"] closed None days ago → {"kanban":{"1":"in_progress"}}
-	Some("in_progress") [ ] prs ["draft", "open"] closed None days ago → {"kanban":{"1":"in_review"}}
+	Some("selected") [>] prs [] closed None days ago → {"kanban":{"1":"selected"}}
+	Some("in_progress") [.] prs [] closed None days ago → {"kanban":{"1":"in_progress"}}
+	None [>] prs [] closed None days ago → {"kanban":{"1":"selected"}}
+	Some("icebox") [>] prs [] closed None days ago → {"kanban":{"1":"selected"}}
+	Some("triage") [.] prs [] closed None days ago → {"kanban":{"1":"in_progress"}}
+	Some("selected") [:] prs [] closed None days ago → {"kanban":{"1":"in_review"}}
+	Some("in_progress") [ ] prs [] closed None days ago → {"kanban":{"1":"triage"}}
+	Some("done") [ ] prs [] closed None days ago → {"kanban":{"1":"triage"}}
+	Some("selected") [>] prs ["draft"] closed None days ago → {"kanban":{"1":"in_progress"}}
+	Some("in_progress") [.] prs ["draft", "open"] closed None days ago → {"kanban":{"1":"in_review"}}
 	None [ ] prs ["closed", "merged"] closed None days ago → (intake)
-	Some("in_review") [ ] prs ["closed"] closed None days ago → {"kanban":{"1":"in_progress"}}
+	Some("in_review") [:] prs ["closed"] closed None days ago → {"kanban":{"1":"in_progress"}}
 	Some("in_progress") [x] prs ["open"] closed Some(1) days ago → {"kanban":{"1":"done"}}
 	None [-] prs [] closed Some(1) days ago → {"kanban":{"1":"wont_do"}}
 	None [x] prs [] closed Some(8) days ago → {"kanban":{"1":"backlog"}}
@@ -182,11 +194,32 @@ async fn a_move_onto_selected_takes_an_unassigned_issue() {
 
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(format!("{stored}{}", states(&ctx, "o/r")), @r#"
-	- [ ] (@mock_user) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
+	- \[>] (@mock_user) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
 	  body
 	{"kanban":{"1":"selected"}}
 	"#);
-	assert!(ctx.github_calls().iter().any(|c| c.starts_with("set_assignees")), "{:?}", ctx.github_calls());
+	let calls = ctx.github_calls();
+	assert!(calls.iter().any(|c| c.starts_with("set_assignees")), "{calls:?}");
+	assert!(calls.iter().any(|c| c == "update_issue_state(o, r, 1, open/Todo)"), "{calls:?}");
+}
+
+/// Assigning someone moves a Backlog issue to Todo on GitHub, and so the card to `selected`.
+#[tokio::test]
+async fn an_assignment_lands_the_card_in_selected() {
+	let ctx = TestContext::build();
+	configure(&ctx, KANBAN);
+	let issue = ctx.consensus(&parse_virtual(ISSUE), Some(Seed::new(-100))).await;
+	ctx.remote(&parse_virtual(ISSUE), Some(Seed::new(-100)));
+
+	let out = ctx.run(&["--mock", "set", URL, "assignees", "mock_user", "--seen", ""]);
+	assert!(out.status.success(), "stderr: {}", out.stderr);
+	pull(&ctx, 0);
+
+	insta::assert_snapshot!(format!("{}{}", read_issue_file(&ctx.resolve_issue_path(&issue)), states(&ctx, "o/r")), @r#"
+	- \[>] (@mock_user) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
+	  body
+	{"kanban":{"1":"selected"}}
+	"#);
 }
 
 #[tokio::test]

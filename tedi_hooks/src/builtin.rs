@@ -3,7 +3,7 @@
 use jiff::SignedDuration;
 use serde::Deserialize;
 use tedi_core::{
-	CloseState, PrState,
+	PrState, Status,
 	conflict::Field,
 	workflow::{State, Workflow},
 };
@@ -15,15 +15,10 @@ use crate::{Buffer, Ctx, Hook, Moment, Mover, Role};
 pub(crate) enum Builtin {
 	/// Entering, an unassigned card is assigned to the person moving it.
 	AssignMover,
-	Close {
-		reason: Reason,
-	},
-	/// Entering, a closed card opens.
-	Reopen,
+	/// Entering, the card takes `status`.
+	Status { status: Named },
 	/// Entering by hand is refused: only rules move a card here.
-	Reject {
-		reason: String,
-	},
+	Reject { reason: String },
 	/// A card whose leading pull request (open, else draft, else merged, else closed) is in `state`;
 	/// a pull request's own card leads with itself.
 	OnPr {
@@ -34,15 +29,9 @@ pub(crate) enum Builtin {
 		#[serde(default)]
 		from: Vec<State>,
 	},
-	OnClosed {
-		reason: Reason,
-		to: State,
-		#[serde(default)]
-		forward_only: bool,
-		#[serde(default)]
-		from: Vec<State>,
-	},
-	OnReopened {
+	/// A card whose issue GitHub holds at `status`.
+	OnStatus {
+		status: Named,
 		to: State,
 		#[serde(default)]
 		forward_only: bool,
@@ -63,15 +52,12 @@ pub(crate) enum Builtin {
 impl Builtin {
 	fn to(&self) -> Option<To<'_>> {
 		match self {
-			Builtin::OnPr { to, forward_only, from, .. }
-			| Builtin::OnClosed { to, forward_only, from, .. }
-			| Builtin::OnReopened { to, forward_only, from }
-			| Builtin::ClosedFor { to, forward_only, from, .. } => Some(To {
+			Builtin::OnPr { to, forward_only, from, .. } | Builtin::OnStatus { to, forward_only, from, .. } | Builtin::ClosedFor { to, forward_only, from, .. } => Some(To {
 				to,
 				forward_only: *forward_only,
 				from,
 			}),
-			Builtin::AssignMover | Builtin::Close { .. } | Builtin::Reopen | Builtin::Reject { .. } => None,
+			Builtin::AssignMover | Builtin::Status { .. } | Builtin::Reject { .. } => None,
 		}
 	}
 
@@ -101,17 +87,26 @@ struct To<'a> {
 	forward_only: bool,
 	from: &'a [State],
 }
+/// A status a workflow names: a duplicate needs the issue it duplicates, which no workflow knows.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Reason {
-	Completed,
+pub(crate) enum Named {
+	Backlog,
+	Todo,
+	InProgress,
+	InReview,
+	Done,
 	NotPlanned,
 }
-impl Reason {
-	fn state(self) -> CloseState {
-		match self {
-			Reason::Completed => CloseState::Closed,
-			Reason::NotPlanned => CloseState::NotPlanned,
+impl From<Named> for Status {
+	fn from(named: Named) -> Self {
+		match named {
+			Named::Backlog => Status::Backlog,
+			Named::Todo => Status::Todo,
+			Named::InProgress => Status::InProgress,
+			Named::InReview => Status::InReview,
+			Named::Done => Status::Done,
+			Named::NotPlanned => Status::NotPlanned,
 		}
 	}
 }
@@ -127,16 +122,13 @@ impl Hook for Builtin {
 		match (&ctx.at, self) {
 			(Moment::Entering { mover: Mover::Person(login), .. }, Builtin::AssignMover) if card.assignees.is_empty() => out.edit(Field::Assignees, login.clone())?,
 			(Moment::Entering { .. }, Builtin::AssignMover) => {}
-			(Moment::Entering { .. }, Builtin::Close { reason }) => out.edit(Field::State, reason.state().to_checkbox_contents())?,
-			(Moment::Entering { .. }, Builtin::Reopen) if !card.open() => out.edit(Field::State, CloseState::Open.to_checkbox_contents())?,
-			(Moment::Entering { .. }, Builtin::Reopen) => {}
+			(Moment::Entering { .. }, Builtin::Status { status }) => out.edit(Field::State, Status::from(*status).to_checkbox_contents())?,
 			(Moment::Entering { mover: Mover::Person(_), .. }, Builtin::Reject { reason }) => out.rejected = Some(reason.clone()),
 			(Moment::Entering { mover: Mover::Rule, .. }, Builtin::Reject { .. }) => {}
 			(Moment::Pulled { current }, rule) => {
 				let holds = match rule {
 					Builtin::OnPr { state, .. } => leading(card) == Some(*state),
-					Builtin::OnClosed { reason, .. } => card.state == reason.state(),
-					Builtin::OnReopened { .. } => card.open(),
+					Builtin::OnStatus { status, .. } => card.state == Status::from(*status),
 					Builtin::ClosedFor { after, .. } => !card.open() && card.closed_at.is_none_or(|at| ctx.now.duration_since(at) > *after),
 					_ => unreachable!("loaded as a rule"),
 				};

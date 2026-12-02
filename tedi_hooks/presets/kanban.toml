@@ -1,35 +1,36 @@
-# Every issue's stage, icebox to backlog. Closing, reopening and pull requests move it on each pull;
-# review and backlog are the rules' alone.
+# Every issue's stage, icebox to backlog. Each open stage is a GitHub status (icebox and triage both Backlog), held
+# there by entering it and followed on each pull; closing, a week past it and pull requests move it too. Review and
+# backlog are the rules' alone.
 intake = "triage"
 bottlenecks = "selected"
 
 [[buckets]]
 name = "icebox"
-on_enter = [{ builtin = "reopen" }]
+on_enter = [{ builtin = "status", status = "backlog" }]
 
 [[buckets]]
 name = "triage"
-on_enter = [{ builtin = "reopen" }]
+on_enter = [{ builtin = "status", status = "backlog" }]
 
 [[buckets]]
 name = "selected"
-on_enter = [{ builtin = "reopen" }, { builtin = "assign_mover" }]
+on_enter = [{ builtin = "status", status = "todo" }, { builtin = "assign_mover" }]
 
 [[buckets]]
 name = "in_progress"
-on_enter = [{ builtin = "reopen" }, { builtin = "assign_mover" }]
+on_enter = [{ builtin = "status", status = "in_progress" }, { builtin = "assign_mover" }]
 
 [[buckets]]
 name = "in_review"
-on_enter = [{ builtin = "reject", reason = "a ready pull request moves it here" }]
+on_enter = [{ builtin = "reject", reason = "a ready pull request moves it here" }, { builtin = "status", status = "in_review" }]
 
 [[buckets]]
 name = "done"
-on_enter = [{ builtin = "close", reason = "completed" }]
+on_enter = [{ builtin = "status", status = "done" }]
 
 [[buckets]]
 name = "wont_do"
-on_enter = [{ builtin = "close", reason = "not_planned" }]
+on_enter = [{ builtin = "status", status = "not_planned" }]
 
 [[buckets]]
 name = "backlog"
@@ -42,22 +43,40 @@ to = "backlog"
 forward_only = true
 
 [[rules]]
-builtin = "on_closed"
-reason = "completed"
+builtin = "on_status"
+status = "done"
 to = "done"
 forward_only = true
 
 [[rules]]
-builtin = "on_closed"
-reason = "not_planned"
+builtin = "on_status"
+status = "not_planned"
 to = "wont_do"
 forward_only = true
 
+# icebox is Backlog too: only what Backlog can't hold leaves for triage
 [[rules]]
-builtin = "on_reopened"
-from = ["done", "wont_do", "backlog"]
+builtin = "on_status"
+status = "backlog"
+from = ["selected", "in_progress", "in_review", "done", "wont_do", "backlog"]
 to = "triage"
 
+[[rules]]
+builtin = "on_status"
+status = "todo"
+to = "selected"
+
+[[rules]]
+builtin = "on_status"
+status = "in_progress"
+to = "in_progress"
+
+[[rules]]
+builtin = "on_status"
+status = "in_review"
+to = "in_review"
+
+# GitHub moves an issue by its pull requests of the same repo or a public one; these cover the rest
 [[rules]]
 builtin = "on_pr"
 state = "open"
