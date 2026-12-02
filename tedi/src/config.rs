@@ -99,7 +99,8 @@ pub struct GithubApp {
 /// tedi as a client of concierge's `ConnectionService`.
 #[derive(Clone, Debug, v_macros::MyConfigPrimitives)]
 pub struct Concierge {
-	/// Its gRPC listener (`http://concierge.ev-banking:55670`).
+	/// Its gRPC listener (`http://concierge.ev-banking:55670`); `{ env = "…" }` reads it from there.
+	#[private_value]
 	pub endpoint: String,
 	pub client_id: String,
 	pub client_secret: String,
