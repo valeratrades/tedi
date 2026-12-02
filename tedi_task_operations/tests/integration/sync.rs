@@ -452,6 +452,31 @@ async fn test_two_paragraph_body_is_a_roundtrip_fixpoint() {
 	assert_eq!(first, read_issue_file(&path), "reparsing our own render must reproduce it byte for byte");
 }
 
+/// A tab typed before an html line splits against the item's two columns; what's left of it is indentation, not body.
+#[tokio::test]
+async fn a_tab_before_html_in_a_body_is_not_body() {
+	let ctx = TestContext::build();
+	let vi = parse_virtual("- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->\n  body\n");
+	let issue = ctx.consensus(&vi, Some(Seed::new(0))).await;
+	ctx.remote(&vi, Some(Seed::new(0)));
+	let (path, paused) = ctx.open_issue(&issue).break_to_edit();
+	let before = std::fs::read_to_string(&path).unwrap();
+	std::fs::write(&path, before.replace("  body\n", "  body\n\n\t<details>\n\t<summary>s</summary>\n\n  inner\n\n  </details>\n")).unwrap();
+	let out = paused.resume();
+	assert!(out.status.success(), "stderr: {}", out.stderr);
+	assert_snapshot!(read_issue_file(&path), @"
+	- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->
+	  body
+
+	  <details>
+	  <summary>s</summary>
+
+	  inner
+
+	  </details>
+	");
+}
+
 /// Bodies as `tedi pull` met them on live repos: each read back from its own file as something
 /// else, so a re-pull of an issue nobody touched reported a conflict — or rewrote Github.
 #[tokio::test]
