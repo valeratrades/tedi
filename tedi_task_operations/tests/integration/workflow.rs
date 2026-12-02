@@ -235,14 +235,14 @@ async fn a_move_onto_done_closes() {
 	"#);
 }
 
-/// Review is the rules' alone: a person moving a card there is refused, and nothing lands.
+/// `backlog` is the rules' alone: a person moving a card there is refused, and nothing lands.
 #[tokio::test]
 async fn a_rejected_move_writes_nothing() {
 	let ctx = TestContext::build();
-	let (out, stored) = move_to(&ctx, ISSUE, Some("selected"), "kanban/in_review", None).await;
+	let (out, stored) = move_to(&ctx, ISSUE, Some("selected"), "kanban/backlog", None).await;
 
 	assert!(!out.status.success(), "stdout: {}", out.stdout);
-	assert!(out.stderr.contains("a ready pull request moves it here"), "the hook's reason is shown: {}", out.stderr);
+	assert!(out.stderr.contains("closing a week ago moves it here"), "the hook's reason is shown: {}", out.stderr);
 	assert_eq!(stored, ISSUE);
 	assert_eq!(states(&ctx, "o/r"), r#"{"kanban":{"1":"selected"}}"#);
 }

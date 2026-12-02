@@ -1,6 +1,6 @@
 # Every issue's stage, icebox to backlog. Each open stage is a GitHub status (icebox and triage both Backlog), held
-# there by entering it and followed on each pull; closing, a week past it and pull requests move it too. Review and
-# backlog are the rules' alone.
+# there by entering it and followed on each pull; closing, a week past it and pull requests move it too. The
+# `backlog` bucket is the rules' alone.
 intake = "triage"
 bottlenecks = "selected"
 
@@ -22,7 +22,7 @@ on_enter = [{ builtin = "status", status = "in_progress" }, { builtin = "assign_
 
 [[buckets]]
 name = "in_review"
-on_enter = [{ builtin = "reject", reason = "a ready pull request moves it here" }, { builtin = "status", status = "in_review" }]
+on_enter = [{ builtin = "status", status = "in_review" }]
 
 [[buckets]]
 name = "done"
