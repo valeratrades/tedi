@@ -873,8 +873,7 @@ impl Issue /*{{{1*/ {
 			assert!(self.user().is_none(), "virtual issue must not have a user tag, got: {:?}", self.user());
 		}
 
-		// Not a tab: someone else's body nests one level deeper, and markdown reads a line 4+ columns past its item's content as code — two tabs are 8.
-		let content_indent = "  ";
+		let content_indent = "  "; // r[render.two-space-nesting]
 		// Normalize the title line to exactly one trailing newline before appending content.
 		let mut out = String::new();
 		for line in TitleLine::of(self).encode().lines() {
