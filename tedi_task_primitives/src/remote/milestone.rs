@@ -79,7 +79,7 @@ impl Sink<Remote> for Milestone {
 			written.0.drop_pushed(&by_field);
 			if written != described || old.is_none_or(|o| o.identity.due_on != self.identity.due_on) {
 				println!("Updating milestone {repo}#{number} description...");
-				gh.update_milestone(repo, number, &written.0.serialize(), self.identity.due_on).await?;
+				gh.update_milestone(repo, number, &written.0.render_github(), self.identity.due_on).await?;
 				changed = true;
 			}
 		}

@@ -26,7 +26,7 @@ async fn an_edit_against_the_current_value_lands() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(stored, @"
 	- [ ] Renamed <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	");
 	assert!(ctx.github_calls().iter().any(|c| c == "update_issue_title(o, r, 1, Renamed)"), "{:?}", ctx.github_calls());
 }
@@ -40,7 +40,7 @@ async fn an_edit_against_a_stale_value_is_a_conflict_and_writes_nothing() {
 	assert!(out.stderr.contains("title:"), "the clashing field is named: {}", out.stderr);
 	insta::assert_snapshot!(stored, @"
 	- [ ] Moved on <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	");
 	assert!(!ctx.conflict_file(("o", "r").into(), 1).exists(), "a stale edit blocks nobody: nothing diverged in the store");
 }
@@ -53,6 +53,6 @@ async fn a_close_lands_as_the_state() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(stored, @"
 	- [x] Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	");
 }

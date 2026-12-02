@@ -7,7 +7,7 @@
 //! Blockers use indent-based nesting:
 //! - Lines starting with `- ` are blocker items
 //! - All other non-empty lines are comments (attached to the preceding item)
-//! - Indent level (2 spaces) determines nesting depth
+//! - Indent level (a tab, or 2 spaces) determines nesting depth
 //! - Once a nested blocker appears under an item, no more comments can follow at that level
 
 use tedi_md::{Events, OwnedEvent, OwnedTag, OwnedTagEnd};
@@ -73,8 +73,14 @@ pub struct Blockers {
 impl Blockers {
 	/// Parse raw text content into a `Blockers`.
 	pub fn parse(content: &str) -> Self {
-		let lines: Vec<&str> = content.lines().collect();
-		Self::build_from_lines(&lines)
+		let lines: Vec<String> = content
+			.lines()
+			.map(|l| {
+				let tabs = l.len() - l.trim_start_matches('\t').len();
+				format!("{}{}", "  ".repeat(tabs), &l[tabs..]) // a tab nests one level, as two spaces do: local files render with tabs, GitHub with spaces
+			})
+			.collect();
+		Self::build_from_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>())
 	}
 
 	/// Build tree from raw lines, using indentation for nesting.
@@ -361,14 +367,14 @@ impl From<&Blockers> for String {
 /// Render a blocker item as raw text lines with indentation.
 /// Avoids pulldown_cmark_to_cmark which escapes `#` at line start.
 fn render_item_text(out: &mut String, item: &BlockerItem, indent: usize) {
-	let prefix = "  ".repeat(indent);
+	let prefix = "\t".repeat(indent);
 	out.push_str(&prefix);
 	out.push_str("- ");
 	out.push_str(&item.text);
 	out.push('\n');
 	for comment in &item.comments {
 		out.push_str(&prefix);
-		out.push_str("  ");
+		out.push_str("\t");
 		out.push_str(comment);
 		out.push('\n');
 	}
@@ -681,7 +687,7 @@ mod tests {
 	fn test_add_to_section() {
 		let mut seq = Blockers::parse("- Section\n  - task 1");
 		seq.add("task 2");
-		assert_eq!(String::from(&seq), "- Section\n  - task 1\n  - task 2");
+		assert_eq!(String::from(&seq), "- Section\n\t- task 1\n\t- task 2");
 	}
 
 	#[test]
@@ -689,7 +695,7 @@ mod tests {
 		let mut seq = Blockers::parse("- Section\n  - task 1\n  - task 2");
 		let popped = seq.pop(0);
 		assert_eq!(popped, Some("task 2".to_string()));
-		assert_eq!(String::from(&seq), "- Section\n  - task 1");
+		assert_eq!(String::from(&seq), "- Section\n\t- task 1");
 	}
 
 	#[test]
@@ -709,7 +715,7 @@ mod tests {
 		seq.add_child("subtask");
 		insta::assert_snapshot!(String::from(&seq), @"
 		- task 1
-		  - subtask
+			- subtask
 		");
 	}
 
@@ -719,7 +725,7 @@ mod tests {
 		seq.set("replacement");
 		insta::assert_snapshot!(String::from(&seq), @"
 		- Section
-		  - replacement
+			- replacement
 		");
 	}
 

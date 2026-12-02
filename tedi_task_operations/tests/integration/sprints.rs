@@ -258,10 +258,10 @@ async fn test_milestone_edit_adds_blockers() {
 	let issue_content = read_issue_file(&issue_path);
 	insta::assert_snapshot!(issue_content, @"
 	- [ ] Empty Issue <!-- @mock_user https://github.com/o/r/issues/50 -->
-	  just a body
+		just a body
 
-	  # Blockers
-	  - todo
+		# Blockers
+		- todo
 	");
 }
 
@@ -291,16 +291,16 @@ async fn test_partial_state_survives_sprint_edit() {
 		tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::new("o", "r"), 10, tedi_task_operations::local::FsReader).expect("issue #10 should still exist");
 	insta::assert_snapshot!(format!("{snap_before}\n---\n{milestone}\n---\n{}", read_issue_file(&path)), @r"
 	- \[.] Half Done <!-- @mock_user https://github.com/o/r/issues/10 --> <!--{{{3-->
-	  body
-	  <!--}}}1-->
+		body
+		<!--}}}1-->
 	---
 	- https://github.com/o/r/issues/10
 	---
 	- \[.] Half Done <!-- @mock_user https://github.com/o/r/issues/10 -->
-	  body
+		body
 
-	  # Blockers
-	  - keep going
+		# Blockers
+		- keep going
 	");
 }
 
@@ -321,7 +321,7 @@ async fn test_urgent_edit_persists() {
 
 	insta::assert_snapshot!(ctx.xdg.read_data("issues/urgent.md"), @"
 	- equilibre people research
-	  - linkedin token
+		- linkedin token
 	- https://github.com/o/r/issues/10
 	- pay for Tokyo server
 	");
@@ -469,8 +469,8 @@ async fn test_urgent_new_task_materializes_virtual_issue() {
 		.expect("materialized issue must be findable by number");
 	insta::assert_snapshot!(std::fs::read_to_string(&path).unwrap().replace(&issues_str, "<ISSUES>"), @"
 	- [ ] some new task <!-- virtual <ISSUES>/virtual/1_-_some_new_task.md -->
-	  # Blockers
-	  - first step
+		# Blockers
+		- first step
 	");
 
 	let meta: serde_json::Value = serde_json::from_str(&ctx.xdg.read_data("issues/virtual/.meta.json")).unwrap();
@@ -500,7 +500,7 @@ async fn test_urgent_virtual_issue_reexpands_and_syncs_blockers() {
 			content.contains("virtual/1_-_some_new_task.md -->"),
 			"second edit must open on the expanded virtual issue, got:\n{content}"
 		);
-		std::fs::write(tmp_path, content.trim_end().to_string() + "\n  - second step\n").unwrap();
+		std::fs::write(tmp_path, content.trim_end().to_string() + "\n\t- second step\n").unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -511,9 +511,9 @@ async fn test_urgent_virtual_issue_reexpands_and_syncs_blockers() {
 	let path = tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::Virtual, 1, tedi_task_operations::local::FsReader).expect("issue #1 should still exist");
 	insta::assert_snapshot!(std::fs::read_to_string(&path).unwrap().replace(&issues_str, "<ISSUES>"), @"
 	- [ ] some new task <!-- virtual <ISSUES>/virtual/1_-_some_new_task.md -->
-	  # Blockers
-	  - first step
-	  - second step
+		# Blockers
+		- first step
+		- second step
 	");
 }
 
@@ -533,7 +533,7 @@ async fn test_urgent_edit_body_change_reaches_issue_file() {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
 		std::fs::write(
 			tmp_path,
-			content.replacen("  do like 50/day to not get flagged.\n", "  do like 50/day to not get flagged.\n  test\n", 1),
+			content.replacen("\tdo like 50/day to not get flagged.\n", "\tdo like 50/day to not get flagged.\n\ttest\n", 1),
 		)
 		.unwrap();
 	});
@@ -544,8 +544,8 @@ async fn test_urgent_edit_body_change_reaches_issue_file() {
 	let path = tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::Virtual, 1, tedi_task_operations::local::FsReader).expect("issue #1 should still exist");
 	insta::assert_snapshot!(std::fs::read_to_string(&path).unwrap().replace(&issues_str, "<ISSUES>"), @"
 	- [ ] blast everybody in the group <!-- virtual <ISSUES>/virtual/1_-_blast_everybody_in_the_group.md -->
-	  do like 50/day to not get flagged.
-	  test
+		do like 50/day to not get flagged.
+		test
 	");
 }
 
@@ -562,7 +562,7 @@ async fn test_milestone_edit_body_change_reaches_issue_file() {
 
 	let (out, _) = ctx.milestone_edit_with_changes("- o/r#50", |tmp_path| {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
-		std::fs::write(tmp_path, content.replacen("  just a body\n", "  just a body\n  and a second line\n", 1)).unwrap();
+		std::fs::write(tmp_path, content.replacen("\tjust a body\n", "\tjust a body\n\tand a second line\n", 1)).unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -571,8 +571,8 @@ async fn test_milestone_edit_body_change_reaches_issue_file() {
 		tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::new("o", "r"), 50, tedi_task_operations::local::FsReader).expect("issue #50 should still exist");
 	insta::assert_snapshot!(read_issue_file(&path), @"
 	- [ ] Bodied Issue <!-- @mock_user https://github.com/o/r/issues/50 -->
-	  just a body
-	  and a second line
+		just a body
+		and a second line
 	");
 }
 
@@ -598,7 +598,7 @@ async fn test_milestone_edit_state_change_reaches_issue_file() {
 		tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::new("o", "r"), 51, tedi_task_operations::local::FsReader).expect("issue #51 should still exist");
 	insta::assert_snapshot!(read_issue_file(&path), @"
 	- [x] Tickable Issue <!-- @mock_user https://github.com/o/r/issues/51 -->
-	  just a body
+		just a body
 	");
 }
 
@@ -624,7 +624,7 @@ async fn test_sprint_edit_leaves_commented_issue_byte_identical() {
 
 	let (out, _) = ctx.milestone_edit_with_changes("- o/r#60\n- o/r#61", |tmp_path| {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
-		std::fs::write(tmp_path, content.replacen("  untouched\n", "  untouched\n  edited\n", 1)).unwrap();
+		std::fs::write(tmp_path, content.replacen("\tuntouched\n", "\tuntouched\n\tedited\n", 1)).unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -646,7 +646,7 @@ async fn test_sprint_edit_leaves_body_task_list_alone() {
 
 	let (out, _) = ctx.milestone_edit_with_changes("- o/r#62", |tmp_path| {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
-		std::fs::write(tmp_path, content.replacen("  intro\n", "  intro, edited\n", 1)).unwrap();
+		std::fs::write(tmp_path, content.replacen("\tintro\n", "\tintro, edited\n", 1)).unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	assert!(!out.stdout.contains("Creating issue"), "body task list must not materialize. stdout: {}", out.stdout);
@@ -664,7 +664,7 @@ async fn test_sprint_edit_orphan_blocker_line_is_refused_loudly() {
 
 	let (out, _) = ctx.milestone_edit_with_changes("- o/r#62", |tmp_path| {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
-		std::fs::write(tmp_path, content.replacen("  # Blockers\n", "  # Blockers\n  orphan line\n", 1)).unwrap();
+		std::fs::write(tmp_path, content.replacen("\t# Blockers\n", "\t# Blockers\n\torphan line\n", 1)).unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	assert!(out.stderr.contains("issues/62 was not saved"), "stderr: {}", out.stderr);
@@ -689,7 +689,7 @@ async fn test_urgent_edit_skips_category_headers_and_half_typed() {
 	assert!(!ctx.xdg.data_exists("issues/virtual"), "no virtual project should be created for skipped items");
 	insta::assert_snapshot!(ctx.xdg.read_data("issues/urgent.md"), @"
 	- [ ] discretionary_engine
-	  - https://github.com/o/r/issues/10
+		- https://github.com/o/r/issues/10
 
 	- [ ] halftyped
 	");
@@ -992,7 +992,7 @@ async fn test_milestone_edit_expands_milestone_ref_and_syncs_inner_blockers() {
 			content.contains("<!-- @mock_user https://github.com/o/r/issues/20 -->"),
 			"inner issue must be expanded inside the milestone block:\n{content}"
 		);
-		std::fs::write(tmp_path, content.trim_end().to_string() + "\n    # Blockers\n    - inner step\n").unwrap();
+		std::fs::write(tmp_path, content.trim_end().to_string() + "\n\t\t# Blockers\n\t\t- inner step\n").unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -1004,10 +1004,10 @@ async fn test_milestone_edit_expands_milestone_ref_and_syncs_inner_blockers() {
 		tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::new("o", "r"), 20, tedi_task_operations::local::FsReader).expect("issue #20 should still exist");
 	insta::assert_snapshot!(read_issue_file(&path), @"
 	- [ ] Inner Issue <!-- @mock_user https://github.com/o/r/issues/20 -->
-	  inner body
+		inner body
 
-	  # Blockers
-	  - inner step
+		# Blockers
+		- inner step
 	");
 }
 
@@ -1041,22 +1041,22 @@ async fn test_sprint_fold_levels_follow_nesting() {
 	# Sprint
 
 	- [ ] [big_feature](<milestone_path>) <!-- https://github.com/o/r/milestone/3 --> <!--{{{1-->
-	  - category <!--{{{2-->
-	    - [ ] Inner Issue <!-- @mock_user https://github.com/o/r/issues/20 --> <!--{{{5-->
-	      Inner Issue body
-	      <!--}}}3-->
-	    <!--}}}2-->
-	  <!--}}}1-->
+		- category <!--{{{2-->
+			- [ ] Inner Issue <!-- @mock_user https://github.com/o/r/issues/20 --> <!--{{{5-->
+				Inner Issue body
+				<!--}}}3-->
+			<!--}}}2-->
+		<!--}}}1-->
 
 	- category <!--{{{1-->
-	  - [ ] Grouped Issue <!-- @mock_user https://github.com/o/r/issues/10 --> <!--{{{4-->
-	    Grouped Issue body
-	    <!--}}}2-->
-	  <!--}}}1-->
+		- [ ] Grouped Issue <!-- @mock_user https://github.com/o/r/issues/10 --> <!--{{{4-->
+			Grouped Issue body
+			<!--}}}2-->
+		<!--}}}1-->
 
 	- [ ] Top Issue <!-- @mock_user https://github.com/o/r/issues/11 --> <!--{{{3-->
-	  Top Issue body
-	  <!--}}}1-->
+		Top Issue body
+		<!--}}}1-->
 	");
 }
 
@@ -1088,7 +1088,7 @@ async fn test_issue_rendered_twice_syncs_from_either_copy() {
 			2,
 			"#20 is expanded both at the sprint's level and inside the milestone:\n{content}"
 		);
-		std::fs::write(tmp_path, content.replacen("  shared body\n", "  shared body\n\n  # Blockers\n  - top-level step\n", 1)).unwrap();
+		std::fs::write(tmp_path, content.replacen("\tshared body\n", "\tshared body\n\n\t# Blockers\n\t- top-level step\n", 1)).unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -1096,7 +1096,7 @@ async fn test_issue_rendered_twice_syncs_from_either_copy() {
 	let (out, sprint) = ctx.milestone_edit_with_changes(&sprint, |tmp_path| {
 		let content = std::fs::read_to_string(tmp_path).unwrap();
 		assert_eq!(content.matches("- top-level step").count(), 2, "both copies must show the committed blocker:\n{content}");
-		std::fs::write(tmp_path, content.trim_end().to_string() + "\n    - nested step\n").unwrap();
+		std::fs::write(tmp_path, content.trim_end().to_string() + "\n\t\t- nested step\n").unwrap();
 	});
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
@@ -1116,11 +1116,11 @@ async fn test_issue_rendered_twice_syncs_from_either_copy() {
 		tedi_task_operations::local::Local::find_by_number(tedi_task_operations::RepoInfo::new("o", "r"), 20, tedi_task_operations::local::FsReader).expect("issue #20 should still exist");
 	insta::assert_snapshot!(read_issue_file(&path), @"
 	- [ ] Shared Issue <!-- @mock_user https://github.com/o/r/issues/20 -->
-	  shared body
+		shared body
 
-	  # Blockers
-	  - top-level step
-	  - nested step
+		# Blockers
+		- top-level step
+		- nested step
 	");
 }
 
@@ -2427,6 +2427,22 @@ fn held(url: &str) -> String {
 	std::fs::read_to_string(milestone_file(url)).unwrap().trim_end().to_string()
 }
 
+#[test]
+fn a_milestone_nests_by_tabs_locally_and_by_two_spaces_on_github() {
+	let ctx = TestContext::build();
+	chained(&ctx, &[(SITE, "v1", "- ship")]);
+	let out = open_milestone(&ctx, &[], SITE, |body| body.replace("- ship", "- ship\n\t- the docs"));
+	assert!(out.status.success(), "stderr: {}", out.stderr);
+	insta::assert_snapshot!(format!("{}\n---\n{}", held(SITE), ctx.remote_milestones()), @"
+	- ship
+		- the docs
+	---
+	ev-service-arb/site#1 v1 []
+	- ship
+	  - the docs
+	");
+}
+
 /// The stored milestone `url` opened in the editor, `edit` made of its file.
 fn open_milestone(ctx: &TestContext, flags: &[&str], url: &str, edit: impl FnOnce(String) -> String + 'static) -> RunOutput {
 	seed_selection(ctx, &format!("- {url}\n"), &[], &[url]);
@@ -2907,7 +2923,7 @@ async fn an_issue_given_a_milestone_in_an_editor_is_refused() {
 	ctx.remote(&vi, Some(Seed::new(0)));
 	let (path, paused) = ctx.open_issue(&issue).break_to_edit();
 	let before = std::fs::read_to_string(&path).unwrap();
-	std::fs::write(&path, before.replace("issue body", &format!("issue body\n\n  - {TILERS}"))).unwrap();
+	std::fs::write(&path, before.replace("issue body", &format!("issue body\n\n\t- {TILERS}"))).unwrap();
 	let out = paused.resume();
 	assert!(!out.status.success(), "stdout: {}", out.stdout);
 	assert!(out.stderr.contains("an issue can't own a milestone"), "stderr: {}", out.stderr);
@@ -2915,7 +2931,7 @@ async fn an_issue_given_a_milestone_in_an_editor_is_refused() {
 
 	let (out, _) = ctx.milestone_edit_with_changes("- o/r#10", |tmp| {
 		let buffer = std::fs::read_to_string(tmp).unwrap();
-		std::fs::write(tmp, buffer.replace("  issue body", &format!("  issue body\n\n  - {TILERS}"))).unwrap();
+		std::fs::write(tmp, buffer.replace("\tissue body", &format!("\tissue body\n\n\t- {TILERS}"))).unwrap();
 	});
 	assert!(out.stderr.contains("an issue can't own a milestone"), "stderr: {}", out.stderr);
 	assert!(!local_issue(10).contains("milestone"), "{}", local_issue(10));

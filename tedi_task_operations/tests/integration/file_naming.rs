@@ -152,7 +152,7 @@ async fn test_duplicate_reference_to_existing_issue_succeeds() {
 
 	insta::assert_snapshot!(FixtureRenderer::try_new(&ctx).unwrap().skip_meta().render(), r"", @"
 	- [ ] Some Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	");
 
 	let dup_target = parse_virtual("- [ ] New Duplicate <!-- @mock_user https://github.com/o/r/issues/2 -->\n\tduplicate's body\n");

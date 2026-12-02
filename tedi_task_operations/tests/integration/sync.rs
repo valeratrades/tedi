@@ -161,7 +161,7 @@ async fn test_only_local_changed_pushes_local() {
 	}
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  local changed body
+		local changed body
 	"#);
 }
 
@@ -267,7 +267,7 @@ async fn test_body_shaped_like_ours_survives_reopen() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 
 	let content = read_issue_file(&ctx.flat_issue_path(("o", "r").into(), 1, "Test Issue"));
-	for expected in ["  - [ ] first step", "- a note the item carries", "- [ ] last step", "- the real blocker"] {
+	for expected in ["\t- [ ] first step", "- a note the item carries", "- [ ] last step", "- the real blocker"] {
 		assert!(content.contains(expected), "{expected:?} was dropped on the way in. Got: {content}");
 	}
 
@@ -440,9 +440,9 @@ async fn test_two_paragraph_body_is_a_roundtrip_fixpoint() {
 	let first = read_issue_file(&path);
 	assert_snapshot!(first, @"
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  para one
+		para one
 
-	  para two
+		para two
 	");
 
 	let reopen = ctx.open_url(("o", "r").into(), 1).run();
@@ -609,7 +609,7 @@ async fn test_remote_change_reaches_the_editor() {
 	assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  remote body from github
+		remote body from github
 	");
 }
 
@@ -647,17 +647,17 @@ async fn test_divergence_conflicts_before_editor() {
 	//- /.conflicts/o/r/1.md
 	<<<<<<< local
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  local diverged body
+		local diverged body
 	||||||| consensus
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  consensus body
+		consensus body
 	=======
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  remote diverged body
+		remote diverged body
 	>>>>>>> remote
 	//- /.conflicts/o/r/1.remote
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  remote diverged body
+		remote diverged body
 	//- /o/r/.meta.json
 	{
 	  "next_virtual_issue_number": 0,
@@ -677,7 +677,7 @@ async fn test_divergence_conflicts_before_editor() {
 	}
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  local diverged body
+		local diverged body
 	"#)
 }
 
@@ -725,7 +725,7 @@ async fn test_closing_issue_syncs_state_change() {
 	}
 	//- /o/r/1_-_Test_Issue.md.bak
 	- [x] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	"#);
 }
 
@@ -765,12 +765,12 @@ async fn test_duplicate_sub_issues_filtered_from_remote() {
 	insta::assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 	//- /o/r/1_-_Parent_Issue/2_-_Normal_Closed_Sub.md.bak
 	- [x] Normal Closed Sub <!-- @mock_user https://github.com/o/r/issues/2 -->
-	  sub body
+		sub body
 	//- /o/r/1_-_Parent_Issue/__main__.md
 	- [ ] Parent Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  parent body
+		parent body
 
-	  - [x] [Normal Closed Sub](./2_-_Normal_Closed_Sub.md.bak) <!-- @mock_user https://github.com/o/r/issues/2 -->
+		- [x] [Normal Closed Sub](./2_-_Normal_Closed_Sub.md.bak) <!-- @mock_user https://github.com/o/r/issues/2 -->
 	");
 }
 
@@ -877,7 +877,7 @@ async fn test_reset_syncs_changes_after_editor() {
 	}
 	//- /o/r/1_-_Test_Issue.md.bak
 	- [x] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  remote body
+		remote body
 	"#);
 }
 
@@ -914,13 +914,13 @@ async fn test_comment_shorthand_creates_comment() {
 	insta::assert_snapshot!(created, @"
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  issue body
+		issue body
 
-	  <!--omitted {{{always-->
-	  <!-- @mock_user https://github.com/o/r/issues/1#issuecomment-5000 -->
-	  My new comment content
+		<!--omitted {{{always-->
+		<!-- @mock_user https://github.com/o/r/issues/1#issuecomment-5000 -->
+		My new comment content
 
-	  <!--,}}}-->
+		<!--,}}}-->
 	");
 
 	let reopen = ctx.open_issue(&issue).run();
@@ -988,33 +988,33 @@ async fn test_force_merge_preserves_both_sub_issues(#[case] args: &[&str], #[cas
 		insta::assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 		//- /o/r/1_-_Parent_Issue/2_-_Local_Sub.md
 		- [ ] Local Sub <!-- @mock_user https://github.com/o/r/issues/2 -->
-		  local sub body
+			local sub body
 		//- /o/r/1_-_Parent_Issue/3_-_Remote_Sub.md
 		- [ ] Remote Sub <!-- @mock_user https://github.com/o/r/issues/3 -->
-		  remote sub body
+			remote sub body
 		//- /o/r/1_-_Parent_Issue/__main__.md
 		- [ ] Parent Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		  parent body
-		  extra line from local
+			parent body
+			extra line from local
 
-		  - [ ] [Local Sub](./2_-_Local_Sub.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
-		  - [ ] [Remote Sub](./3_-_Remote_Sub.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
+			- [ ] [Local Sub](./2_-_Local_Sub.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
+			- [ ] [Remote Sub](./3_-_Remote_Sub.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
 		");
 	} else {
 		// --pull --force: remote wins conflicts, so "extra local line" should NOT be present
 		insta::assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 		//- /o/r/1_-_Parent_Issue/2_-_Local_Sub.md
 		- [ ] Local Sub <!-- @mock_user https://github.com/o/r/issues/2 -->
-		  local sub body
+			local sub body
 		//- /o/r/1_-_Parent_Issue/3_-_Remote_Sub.md
 		- [ ] Remote Sub <!-- @mock_user https://github.com/o/r/issues/3 -->
-		  remote sub body
+			remote sub body
 		//- /o/r/1_-_Parent_Issue/__main__.md
 		- [ ] Parent Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-		  parent body
+			parent body
 
-		  - [ ] [Local Sub](./2_-_Local_Sub.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
-		  - [ ] [Remote Sub](./3_-_Remote_Sub.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
+			- [ ] [Local Sub](./2_-_Local_Sub.md) <!-- @mock_user https://github.com/o/r/issues/2 -->
+			- [ ] [Remote Sub](./3_-_Remote_Sub.md) <!-- @mock_user https://github.com/o/r/issues/3 -->
 		");
 	}
 }
@@ -1047,7 +1047,7 @@ async fn test_undo_shorthand_aborts_sync() {
 	assert_snapshot!(render_fixture(FixtureRenderer::try_new(&ctx).unwrap().skip_meta(), &out), @"
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  issue body
+		issue body
 	");
 }
 
@@ -1099,13 +1099,13 @@ async fn test_consensus_sink_writes_meta_json_with_timestamps() {
 	}
 	//- /o/r/1_-_Test_Issue.md
 	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  remote body
+		remote body
 
-	  ---
+		---
 
-	  <!-- comment 1001 @commenter -->
+		<!-- comment 1001 @commenter -->
 
-	  A test comment
+		A test comment
 	"#);
 }
 
@@ -1201,10 +1201,10 @@ async fn test_edit_on_top_of_resolved_conflict_syncs(#[case] args: &[&str]) {
 	assert!(!conflict.exists(), "resolution must be consumed");
 	insta::allow_duplicates! {
 		assert_snapshot!(read_issue_file(&path), @"
-	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  resolved body
+		- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
+			resolved body
 
-	  edited on top
+			edited on top
 		");
 	}
 }
@@ -1251,8 +1251,8 @@ async fn test_resolved_conflict_without_further_edit_syncs(#[case] args: &[&str]
 	assert!(out.status.success(), "a landed resolution must not re-conflict. stderr: {}", out.stderr);
 	insta::allow_duplicates! {
 		assert_snapshot!(read_issue_file(&path), @"
-	- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  resolved body
+		- [ ] Test Issue <!-- @mock_user https://github.com/o/r/issues/1 -->
+			resolved body
 		");
 	}
 }

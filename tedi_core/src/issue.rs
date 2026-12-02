@@ -873,7 +873,7 @@ impl Issue /*{{{1*/ {
 			assert!(self.user().is_none(), "virtual issue must not have a user tag, got: {:?}", self.user());
 		}
 
-		let content_indent = "  ";
+		let content_indent = "\t";
 		// Normalize the title line to exactly one trailing newline before appending content.
 		let mut out = String::new();
 		for line in TitleLine::of(self).encode().lines() {
@@ -881,19 +881,13 @@ impl Issue /*{{{1*/ {
 			out.push('\n');
 		}
 
-		let is_owned = self.identity.is_mine();
 		let mut content = String::new();
 
 		// === Body (first comment) ===
 		if let Some(body_comment) = self.contents.comments.first()
 			&& !body_comment.body.is_empty()
 		{
-			let body_str: String = crate::Events::from(body_comment.body.to_vec()).into();
-			if is_owned {
-				content.push_str(&body_str);
-			} else {
-				indent_into(&mut content, &body_str, "  ");
-			}
+			content.push_str(&String::from(crate::Events::from(body_comment.body.to_vec())));
 		}
 
 		// === Additional comments — wrapped in a default-fold vim marker ===
@@ -909,7 +903,6 @@ impl Issue /*{{{1*/ {
 						comment.identity
 					);
 				}
-				let comment_is_owned = comment.user().is_none() || comment.user().is_some_and(crate::current_user::is);
 
 				let marker_html = match &comment.identity {
 					CommentIdentity::Body | CommentIdentity::Pending => Marker::NewComment.encode(),
@@ -922,12 +915,7 @@ impl Issue /*{{{1*/ {
 				content.push('\n');
 
 				if !comment.body.is_empty() {
-					let body_str: String = crate::Events::from(comment.body.to_vec()).into();
-					if comment_is_owned {
-						content.push_str(&body_str);
-					} else {
-						indent_into(&mut content, &body_str, "  ");
-					}
+					content.push_str(&String::from(crate::Events::from(comment.body.to_vec())));
 				}
 				ensure_blank_line(&mut content);
 			}
@@ -2047,11 +2035,11 @@ mod tests {
 		// snapshot has trailing spaces on lines between closed children
 		insta::assert_snapshot!(issue.to_string(), @r"
 		- [ ] Parent issue <!-- https://github.com/owner/repo/issues/1 -->
-		  Body
+			Body
 
-		  - [x] [Closed sub](./2_-_Closed_sub.md.bak) <!-- https://github.com/owner/repo/issues/2 -->
-		  - \[-] [Not planned sub](./3_-_Not_planned_sub.md.bak) <!-- https://github.com/owner/repo/issues/3 -->
-		  - \[42] [Duplicate sub](./4_-_Duplicate_sub.md.bak) <!-- https://github.com/owner/repo/issues/4 -->
+			- [x] [Closed sub](./2_-_Closed_sub.md.bak) <!-- https://github.com/owner/repo/issues/2 -->
+			- \[-] [Not planned sub](./3_-_Not_planned_sub.md.bak) <!-- https://github.com/owner/repo/issues/3 -->
+			- \[42] [Duplicate sub](./4_-_Duplicate_sub.md.bak) <!-- https://github.com/owner/repo/issues/4 -->
 		");
 	}
 
@@ -2073,28 +2061,28 @@ mod tests {
 	fn test_editor_position_single_item() {
 		let content = "- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  # Blockers\n  - task 1\n";
 		let issue = unsafe_mock_parse_virtual(content);
-		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(5, 5)");
+		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(5, 4)");
 	}
 
 	#[test]
 	fn test_editor_position_multiple_items() {
 		let content = "- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  # Blockers\n  - task 1\n  - task 2\n  - task 3\n";
 		let issue = unsafe_mock_parse_virtual(content);
-		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(7, 5)");
+		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(7, 4)");
 	}
 
 	#[test]
 	fn test_editor_position_with_nesting() {
 		let content = "- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  # Blockers\n  - Phase 1\n    - task a\n  - Phase 2\n    - task b\n";
 		let issue = unsafe_mock_parse_virtual(content);
-		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(8, 7)");
+		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(8, 5)");
 	}
 
 	#[test]
 	fn test_editor_position_before_sub_issues() {
 		let content = "- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->\n\n  Body\n\n  # Blockers\n  - blocker task\n\n  - [ ] Sub issue <!--sub https://github.com/owner/repo/issues/2 -->\n";
 		let issue = unsafe_mock_parse_virtual(content);
-		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(5, 5)");
+		insta::assert_snapshot!(format!("{:?}", issue.editor_position()), @"(5, 4)");
 	}
 
 	#[test]
@@ -2105,10 +2093,10 @@ mod tests {
 		// Display embeds children as one-line links, not their content
 		insta::assert_snapshot!(issue.to_string(), @"
 		- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->
-		  Parent body
+			Parent body
 
-		  - [ ] [Child 1](./2_-_Child_1.md) <!-- https://github.com/owner/repo/issues/2 -->
-		  - [ ] [Child 2](./3_-_Child_2.md) <!-- https://github.com/owner/repo/issues/3 -->
+			- [ ] [Child 1](./2_-_Child_1.md) <!-- https://github.com/owner/repo/issues/2 -->
+			- [ ] [Child 2](./3_-_Child_2.md) <!-- https://github.com/owner/repo/issues/3 -->
 		");
 	}
 
@@ -2140,9 +2128,9 @@ mod tests {
 		let issue = unsafe_mock_parse_virtual(content);
 		insta::assert_snapshot!(issue.to_string(), @"
 		- [ ] Parent <!-- https://github.com/owner/repo/issues/1 -->
-		  Parent body
+			Parent body
 
-		  - [ ] [Child 1](./2_-_Child_1.md) <!-- https://github.com/owner/repo/issues/2 -->
+			- [ ] [Child 1](./2_-_Child_1.md) <!-- https://github.com/owner/repo/issues/2 -->
 		");
 	}
 
@@ -2183,11 +2171,11 @@ mod tests {
 		// !s must not appear in re-serialized output, blockers preserved
 		insta::assert_snapshot!(unsafe_mock_parse_virtual(content).to_string(), @"
 		- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->
-		  Body
+			Body
 
-		  # Blockers
-		  - task 1
-		  - task 2
+			# Blockers
+			- task 1
+			- task 2
 		");
 	}
 
@@ -2346,15 +2334,15 @@ mod tests {
 		let serialized = issue.to_string();
 		insta::assert_snapshot!(serialized, @r#"
 		- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->
-		  some text
+			some text
 
-		  ````rust
-		  fn main() {
-		    println!("hello");
-		  }
-		  ````
+			````rust
+			fn main() {
+			  println!("hello");
+			}
+			````
 
-		  more text
+			more text
 		"#);
 	}
 
@@ -2366,11 +2354,11 @@ mod tests {
 		let serialized = issue.to_string();
 		insta::assert_snapshot!(serialized, @"
 		- [ ] Issue <!-- https://github.com/owner/repo/issues/1 -->
-		  first paragraph
+			first paragraph
 
-		  second paragraph
+			second paragraph
 
-		  third paragraph
+			third paragraph
 		");
 	}
 

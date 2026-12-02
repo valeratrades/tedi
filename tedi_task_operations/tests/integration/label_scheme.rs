@@ -7,7 +7,7 @@ use crate::common::{
 	parse_virtual,
 };
 
-const ISSUE: &str = "- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->\n  body\n";
+const ISSUE: &str = "- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->\n\tbody\n";
 
 #[track_caller]
 fn check(repo_labels: &[&str], edited_tags: &str, pushed: Option<&str>) {

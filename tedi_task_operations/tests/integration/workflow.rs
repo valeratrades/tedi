@@ -12,7 +12,7 @@ use crate::common::{
 };
 
 const KANBAN: &str = "[board]\nviews = []\nworkflows = { kanban = \"preset:kanban\" }\n";
-const ISSUE: &str = "- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->\n  body\n";
+const ISSUE: &str = "- [ ] Task <!-- @mock_user https://github.com/o/r/issues/1 -->\n\tbody\n";
 const URL: &str = "https://github.com/o/r/issues/1";
 
 const FLOW: &str = "intake = \"todo\"\n\n[[buckets]]\nname = \"todo\"\n\n[[buckets]]\nname = \"shipped\"\n\n[[buckets]]\nname = \"archived\"\n\n[[rules]]\nbuiltin = \"on_pr\"\nstate = \"merged\"\nto = \"shipped\"\nforward_only = true\n";
@@ -195,7 +195,7 @@ async fn a_move_onto_selected_takes_an_unassigned_issue() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(format!("{stored}{}", states(&ctx, "o/r")), @r#"
 	- \[>] (@mock_user) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	{"kanban":{"1":"selected"}}
 	"#);
 	let calls = ctx.github_calls();
@@ -217,7 +217,7 @@ async fn an_assignment_lands_the_card_in_selected() {
 
 	insta::assert_snapshot!(format!("{}{}", read_issue_file(&ctx.resolve_issue_path(&issue)), states(&ctx, "o/r")), @r#"
 	- \[>] (@mock_user) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	{"kanban":{"1":"selected"}}
 	"#);
 }
@@ -230,7 +230,7 @@ async fn a_move_onto_done_closes() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(format!("{stored}{}", states(&ctx, "o/r")), @r#"
 	- [x] Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	{"kanban":{"1":"done"}}
 	"#);
 }
@@ -330,7 +330,7 @@ async fn a_c_hook_buffers_an_edit_that_lands() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(format!("{}{}", read_issue_file(&ctx.resolve_issue_path(&issue)), states(&ctx, "o/r")), @r#"
 	- [x] Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	{"flow":{"1":"done"}}
 	"#);
 }

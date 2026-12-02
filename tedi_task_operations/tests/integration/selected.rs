@@ -143,20 +143,20 @@ fn it_opens_beside_a_planning_sprint_and_its_bottlenecks() {
 	1d.md Bottlenecks.md selected.md
 	---
 	- [ ] (@mock_user) Task 1 <!-- @mock_user app/issues/1 --> <!--{{{3-->
-	  body 1
-	  <!--}}}1-->
+		body 1
+		<!--}}}1-->
 
 	# in_progress
 
 	- [ ] (@mock_user) Task 2 <!-- @mock_user app/issues/2 --> <!--{{{3-->
-	  body 2
-	  <!--}}}1-->
+		body 2
+		<!--}}}1-->
 
 	# triage
 
 	- [ ] (@mock_user) Task 3 <!-- @mock_user app/issues/3 --> <!--{{{3-->
-	  body 3
-	  <!--}}}1-->
+		body 3
+		<!--}}}1-->
 	---
 	- app/issues/1
 

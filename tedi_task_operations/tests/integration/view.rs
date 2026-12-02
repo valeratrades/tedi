@@ -11,8 +11,8 @@ use crate::{
 	sprints::EditFn,
 };
 
-const BUG: &str = "- [ ] (t:bug) Fix it <!-- @mock_user https://github.com/o/r/issues/1 -->\n  body\n";
-const CHORE: &str = "- [ ] (t:chore) Tidy <!-- @mock_user https://github.com/o/r/issues/2 -->\n  chore body\n";
+const BUG: &str = "- [ ] (t:bug) Fix it <!-- @mock_user https://github.com/o/r/issues/1 -->\n\tbody\n";
+const CHORE: &str = "- [ ] (t:chore) Tidy <!-- @mock_user https://github.com/o/r/issues/2 -->\n\tchore body\n";
 
 #[tokio::test]
 async fn a_view_shows_what_matches_and_its_edits_sync() {
@@ -34,7 +34,7 @@ async fn a_view_shows_what_matches_and_its_edits_sync() {
 		Some(Box::new(move |tmp: &Path| {
 			let buffer = std::fs::read_to_string(tmp).unwrap();
 			*seen.borrow_mut() = buffer.clone();
-			std::fs::write(tmp, buffer.replacen("  body", "  edited body", 1)).unwrap();
+			std::fs::write(tmp, buffer.replacen("\tbody", "\tedited body", 1)).unwrap();
 		}) as EditFn),
 	);
 
@@ -43,8 +43,8 @@ async fn a_view_shows_what_matches_and_its_edits_sync() {
 	# selected
 
 	- [ ] (t:bug) Fix it <!-- @mock_user https://github.com/o/r/issues/1 --> <!--{{{3-->
-	  body
-	  <!--}}}1-->
+		body
+		<!--}}}1-->
 	");
 	assert!(read_issue_file(&ctx.resolve_issue_path(&bug)).contains("edited body"));
 	assert_eq!(read_issue_file(&ctx.resolve_issue_path(&chore)), CHORE);
@@ -70,7 +70,7 @@ async fn a_views_name_is_no_query() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(shown.borrow(), @"
 	- [ ] (t:bug) Fix it <!-- @mock_user https://github.com/o/r/issues/1 --> <!--{{{3-->
-	  body
-	  <!--}}}1-->
+		body
+		<!--}}}1-->
 	");
 }

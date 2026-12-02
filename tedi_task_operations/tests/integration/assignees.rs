@@ -21,7 +21,7 @@ async fn remote_assignees_land_in_the_title_line() {
 	assert!(out.status.success(), "stderr: {}", out.stderr);
 	insta::assert_snapshot!(read_issue_file(&ctx.resolve_issue_path(&issue)), @"
 	- [ ] (bug, @alice) Task <!-- @mock_user https://github.com/o/r/issues/1 -->
-	  body
+		body
 	");
 }
 
