@@ -18,7 +18,7 @@ use tokio::sync::Mutex;
 
 use super::{
 	Viewer,
-	connections::{Connected, Connections},
+	connections::{Connected, Connections, Unconnected},
 	settings, signed,
 };
 use crate::api::{self, Outcome, Stored};
@@ -30,6 +30,7 @@ pub async fn account(headers: &HeaderMap) -> Result<api::Account> {
 			login: None,
 			unusable: Some("you are not signed in: sign in, then connect your GitHub".to_string()),
 			manage: connections.page().map(str::to_owned),
+			consent: None,
 			scopes: Vec::new(),
 		});
 	};
@@ -37,6 +38,10 @@ pub async fn account(headers: &HeaderMap) -> Result<api::Account> {
 	let account = read(&key)?.unwrap_or_default(); // not pulled yet: it reaches nothing of its own
 	Ok(api::Account {
 		login: connected.as_ref().ok().map(|c| c.login.clone()),
+		consent: match &connected {
+			Err(Unconnected::NotConsented(page)) => Some(page.clone()),
+			_ => None,
+		},
 		unusable: connected.err().map(|why| why.to_string()),
 		manage: connections.page().map(str::to_owned),
 		scopes: account

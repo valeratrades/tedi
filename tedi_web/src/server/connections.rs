@@ -134,6 +134,8 @@ impl From<&ConnectionToken> for Connected {
 /// Why a viewer acts as nobody on GitHub: each is undone on their account page.
 #[derive(Clone, Debug)]
 pub(super) enum Unconnected {
+	/// Not this board's to use until they allow it at this page, which wants `&return_to=<absolute URL>` appended.
+	NotConsented(String),
 	NotConnected,
 	/// It signs them in, and grants nothing yet.
 	NotAuthorized,
@@ -143,6 +145,7 @@ pub(super) enum Unconnected {
 impl From<ConnectionUnusable> for Unconnected {
 	fn from(why: ConnectionUnusable) -> Self {
 		match why {
+			ConnectionUnusable::NotConsented { consent_url } => Unconnected::NotConsented(consent_url),
 			ConnectionUnusable::NotConnected => Unconnected::NotConnected,
 			ConnectionUnusable::NotAuthorized => Unconnected::NotAuthorized,
 			ConnectionUnusable::Broken { reason } => Unconnected::Broken(reason),
@@ -152,6 +155,7 @@ impl From<ConnectionUnusable> for Unconnected {
 impl std::fmt::Display for Unconnected {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
+			Unconnected::NotConsented(_) => f.write_str("this board may not use your GitHub yet: allow it"),
 			Unconnected::NotConnected => f.write_str("no GitHub is connected to your account"),
 			Unconnected::NotAuthorized => f.write_str("your GitHub signs you in, and grants this board nothing yet: grant it access"),
 			Unconnected::Broken(why) => write!(f, "your GitHub connection is {why}: reconnect it"),

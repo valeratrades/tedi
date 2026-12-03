@@ -2560,9 +2560,9 @@ dependencies = [
 
 [[package]]
 name = "evconcierge_client"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da4e8c33d4695433248394b03fd41b5c7fd8656ce96690849ff762c419fe3f7d"
+checksum = "d42d7c8adc5a03968222a22cf378334a35c6e149a2792156889e66c1f9a52eed"
 dependencies = [
  "base64 0.22.1",
  "evconcierge_contracts",
@@ -2575,9 +2575,9 @@ dependencies = [
 
 [[package]]
 name = "evconcierge_contracts"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a821b57aba3d6364b10008961a623bd596a9dd605d2e8858b74e45aeec2f0d0"
+checksum = "9a3b163a948eefc42299fd554fb185ad91ed0c888cba4fd818afbc340bffe070"
 dependencies = [
  "prost",
  "prost-build",

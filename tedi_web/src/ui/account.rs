@@ -24,7 +24,7 @@ pub(super) fn AccountPanel() -> Element {
 	let body = match &*account.read() {
 		None => rsx! { span { class: "text-body text-ink-soft", "…" } },
 		Some(Err(e)) => rsx! { span { class: "text-body text-accent-error", "{e}" } },
-		Some(Ok(Account { login, unusable, manage, scopes })) => rsx! {
+		Some(Ok(Account { login, unusable, manage, consent, scopes })) => rsx! {
 			Part { title: "GitHub", about: "The GitHub connected to your account: what it reaches is what you see here, and what you do there is done as you. Its token stays with your account.",
 				div { class: "flex h-7 items-center gap-2",
 					match (login, unusable) {
@@ -33,7 +33,16 @@ pub(super) fn AccountPanel() -> Element {
 						(None, None) => rsx! {},
 					}
 					div { class: "flex-1" }
-					if let Some(manage) = manage {
+					if let Some(consent) = consent {
+						a {
+							class: "text-body-s text-primary-ink hover:underline",
+							href: {
+								let here = web_sys::window().expect("a browser window").location().href().expect("a page has an address");
+								format!("{consent}&return_to={}", String::from(web_sys::js_sys::encode_uri_component(&here)))
+							},
+							"Allow"
+						}
+					} else if let Some(manage) = manage {
 						a { class: "text-body-s text-primary-ink hover:underline", href: "{manage}", target: "_blank", if login.is_some() { "Manage" } else { "Connect" } }
 					}
 				}
