@@ -12,7 +12,7 @@ use std::{
 use ask_llm::{ImageContent, Message, Model, Role};
 use clap::{Args, Subcommand};
 use color_eyre::eyre::{Context, Result, bail};
-use jiff::{Timestamp, ToSpan, Zoned, civil};
+use jiff::{Timestamp, ToSpan, ZonedDateTime, civil};
 use libwayshot::WayshotConnection;
 use serde::{Deserialize, Serialize};
 use v_utils::Timeframe;
@@ -118,7 +118,7 @@ fn watch_daemon() -> Result<()> {
 
 	//LOOP: it's a daemon
 	loop {
-		let now = Zoned::now();
+		let now = ZonedDateTime::now();
 		let date_dir = cache_dir.join(now.strftime("%Y-%m-%d").to_string());
 
 		std::fs::create_dir_all(&date_dir).wrap_err(format!("Failed to create directory: {}", date_dir.display()))?;
@@ -199,7 +199,7 @@ fn cleanup_old_screenshots(cache_dir: &Path) -> Result<()> {
 			&& let Some(dir_name) = path.file_name().and_then(|n| n.to_str())
 			&& let Ok(dir_date) = civil::Date::strptime("%Y-%m-%d", dir_name)
 		{
-			let dir_timestamp = dir_date.at(0, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC)?.timestamp();
+			let dir_timestamp = dir_date.at(0, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC)?.timestamp();
 
 			if dir_timestamp < threshold {
 				tracing::info!("Removing old screenshot directory: {}", path.display());
@@ -374,7 +374,7 @@ Where HH:MM is the UTC time, monitor_number is the monitor index, and descriptio
 			}
 		}
 
-		tracing::info!("Cost: {:.4} cents", response.cost_cents);
+		tracing::info!("Cost: {:?} cents", response.cents);
 	}
 
 	// Sort by original index to maintain chronological order
@@ -406,7 +406,7 @@ struct ScreenshotEntry {
 
 /// Capture screenshots from all monitors right now and save them to the cache dir.
 fn capture_screenshots_now(cache_dir: &Path) -> Result<()> {
-	let now = Zoned::now();
+	let now = ZonedDateTime::now();
 	let date_dir = cache_dir.join(now.strftime("%Y-%m-%d").to_string());
 	std::fs::create_dir_all(&date_dir).wrap_err(format!("Failed to create directory: {}", date_dir.display()))?;
 
@@ -484,7 +484,7 @@ fn collect_screenshots(cache_dir: &Path, cutoff: Timestamp) -> Result<Vec<Screen
 				Err(_) => continue,
 			};
 
-			let zoned = date.at(time.hour(), time.minute(), time.second(), 0).to_zoned(jiff::tz::TimeZone::system())?;
+			let zoned = date.at(time.hour(), time.minute(), time.second(), 0).to_zoned_datetime(jiff::tz::TimeZone::system())?;
 			let timestamp = zoned.timestamp();
 
 			if timestamp < cutoff {

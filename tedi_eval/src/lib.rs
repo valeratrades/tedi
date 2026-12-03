@@ -95,7 +95,7 @@ mod tests {
 			std::env::set_var("WAKETIME", "05:00");
 			std::env::set_var("DAY_SECTION_BORDERS", "2.5:10:16");
 		}
-		let mock_now = date(t.0, t.1, t.2).at(t.3, t.4, t.5, 0).to_zoned(jiff::tz::TimeZone::UTC).unwrap().timestamp();
+		let mock_now = date(t.0, t.1, t.2).at(t.3, t.4, t.5, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap().timestamp();
 		mock_time::set(mock_now);
 	}
 
