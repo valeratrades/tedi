@@ -175,13 +175,15 @@ pub fn changes(headers: &HeaderMap) -> Result<ServerEvents<Tick>> {
 
 pub async fn setup(headers: &HeaderMap) -> Result<Setup> {
 	let s = settings();
+	let viewer = signed(headers)?;
 	Ok(Setup {
 		me: Caller::of(headers).await?.act(async { client::login() }).await,
-		viewer: signed(headers)?,
-		people: match settings().viewer {
-			Viewer::Header { .. } => accounts::people()?,
-			Viewer::Operator { .. } => BTreeMap::new(), // the operator alone, whose login is `me`
+		people: match (&settings().viewer, &viewer) {
+			(Viewer::Header { .. }, Some(_)) => accounts::people()?,
+			(Viewer::Header { .. }, None) => BTreeMap::new(), // anonymous: who has an account here is not theirs to learn
+			(Viewer::Operator { .. }, _) => BTreeMap::new(), // the operator alone, whose login is `me`
 		},
+		viewer,
 		accounts: matches!(s.viewer, Viewer::Header { .. }),
 		workflows: s.workflows.trees.clone(),
 		views: s.views.clone(),

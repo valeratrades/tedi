@@ -316,7 +316,8 @@ fn whoever_the_gate_lets_in_signed_out_sees_and_keeps_nothing() {
 
 	let (status, setup) = call(port, "GET", "/api/setup", None, None);
 	assert_eq!(status, 200, "{setup}");
-	assert_eq!(serde_json::from_str::<Value>(&setup).unwrap()["viewer"], Value::Null);
+	let setup: Value = serde_json::from_str(&setup).unwrap();
+	assert_eq!((&setup["viewer"], &setup["people"]), (&Value::Null, &json!({})), "nor who has an account here");
 	let (status, cards) = call(port, "POST", "/api/board", None, Some(json!({ "first": [] })));
 	assert_eq!(status, 200, "{cards}");
 	assert!(!cards.contains("Team task") && !cards.contains("Secret"), "{cards}");
