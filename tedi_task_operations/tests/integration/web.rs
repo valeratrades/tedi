@@ -9,7 +9,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
-use hmac::Mac as _;
+use hmac::{KeyInit as _, Mac as _};
 use tedi_core::board::{Board, Part};
 
 use crate::common::{BINARY_ENV, TestContext, get_binary_path};
@@ -218,8 +218,8 @@ fn behind_a_gate_each_viewer_keeps_their_own_library() {
 	assert_eq!(library(port, Some("alice"))["workspaces"]["focus"]["tiles"]["Xl"], "{}");
 	assert!(library(port, Some("bob"))["workspaces"].get("focus").is_none());
 
-	let (status, _) = call(port, "GET", "/api/library", None, None);
-	assert_ne!(status, 200, "a request the gate didn't name a viewer on");
+	assert_eq!(library(port, None)["workspaces"], library(port, Some("carol"))["workspaces"], "a request the gate let in signed out keeps nothing");
+	assert_ne!(edit(port, None, keep_workspace("focus", "Xl", "{}")).0, 200, "nor can it");
 	let (status, _) = call(port, "GET", "/api/library", Some("../alice"), None);
 	assert_ne!(status, 200, "a viewer that isn't a plain name");
 }
@@ -815,8 +815,22 @@ fn a_share_link_pins_what_was_shared() {
 fn a_proposal_is_a_pull_request_replacing_only_that_object() {
 	let ctx = TestContext::build();
 	ctx.remote_file_commit(CONFIG_REPO, "board.toml", "bob", &team_file(&["done"]));
+	// listed among what her connection reaches as a repo holding an issue: the mock lists no other
+	ctx.remote_in(
+		("o", "config").into(),
+		&crate::common::parse_virtual("- [ ] Settle the board <!-- @mock_user https://github.com/o/config/issues/1 -->\n  body\n"),
+		Some(crate::common::Seed::new(0)),
+	);
+	crate::web::connect(&ctx, &[("alice", "alice", "ka")]);
+	ctx.remote_tokens(&[("ka", "alice", &[CONFIG_REPO])]);
 	let (_server, port) = serve(&ctx, &sourced(&["done"]), &["--viewer-header", "X-Auth-User"]);
 	let me = Some("alice");
+	assert_eq!(call(port, "POST", "/api/refresh", me, Some(serde_json::json!({}))).0, 200);
+	let since = Instant::now();
+	while !call(port, "GET", "/api/account", me, None).1.contains("\"repos\":1") {
+		assert!(since.elapsed() < Duration::from_secs(30), "alice's connection is never pulled: {}", call(port, "GET", "/api/account", me, None).1);
+		std::thread::sleep(Duration::from_millis(50));
+	}
 	assert_eq!(
 		edit(port, me, serde_json::json!({ "Fork": { "from": { "Team": { "View": "Triage" } }, "name": "Triage (mine)" } })).0,
 		200

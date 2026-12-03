@@ -63,7 +63,7 @@ fn Shelves() -> Element {
 			current: open.as_ref() == Some(name),
 			meta: bands(tiles),
 			faces: match (own, library.access.get(name)) {
-				(Some(_), Some(Access { members, .. })) if !members.is_empty() => [setup.viewer.clone()].into_iter().chain(members.keys().cloned()).collect(),
+				(Some(_), Some(Access { members, .. })) if !members.is_empty() => [setup.viewer.clone().expect("one signed out keeps no workspace")].into_iter().chain(members.keys().cloned()).collect(),
 				_ => Vec::new(),
 			},
 		})
@@ -174,7 +174,7 @@ fn Shelves() -> Element {
 						onclick: move |e: MouseEvent| { e.stop_propagation(); let mut m = ctx.modal; m.set(Some(Modal::Account)); },
 						match me {
 							Some(me) => rsx! { Avatar { login: me } },
-							None => rsx! { Icon { glyph: Glyph::User, class: "size-4" } "Connect GitHub" },
+							None => rsx! { Icon { glyph: Glyph::User, class: "size-4" } if setup.viewer.is_some() { "Connect GitHub" } else { "Sign in" } },
 						}
 					}
 				} else if let Some(me) = me {

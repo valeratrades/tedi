@@ -1,5 +1,5 @@
 //! Accounts: each viewer's GitHub is the connection their gate's account holds ([`super::connections`]). What its
-//! token reaches through the App's installations is theirs to see, and they act as it there.
+//! token reaches through the App's installations is all they see, and they act as it there.
 
 use std::{
 	collections::{BTreeMap, BTreeSet},
@@ -19,13 +19,20 @@ use tokio::sync::Mutex;
 use super::{
 	Viewer,
 	connections::{Connected, Connections},
-	settings, viewer,
+	settings, signed,
 };
 use crate::api::{self, Outcome, Stored};
 
 pub async fn account(headers: &HeaderMap) -> Result<api::Account> {
-	let key = gated(headers)?;
 	let connections = connections()?;
+	let Some(key) = signed(headers)? else {
+		return Ok(api::Account {
+			login: None,
+			unusable: Some("you are not signed in: sign in, then connect your GitHub".to_string()),
+			manage: connections.page().map(str::to_owned),
+			scopes: Vec::new(),
+		});
+	};
 	let connected = connections.of(&key, false).await?;
 	let account = read(&key)?.unwrap_or_default(); // not pulled yet: it reaches nothing of its own
 	Ok(api::Account {
@@ -52,19 +59,20 @@ pub(super) struct Caller {
 }
 impl Caller {
 	pub(super) async fn of(headers: &HeaderMap) -> Result<Self> {
-		let key = viewer(headers)?;
 		let connections = match &settings().viewer {
-			Viewer::Operator => return Ok(Self { reach: Reach::All, actor: None }),
+			Viewer::Operator { .. } => return Ok(Self { reach: Reach::All, actor: None }),
 			Viewer::Header { connections, .. } => connections,
 		};
+		let nobody = || -> Result<Self> {
+			Ok(Self {
+				reach: Reach::Of(BTreeSet::new()),
+				actor: Some(Actor::try_new(None, &BTreeMap::new())?),
+			})
+		};
+		let Some(key) = signed(headers)? else { return nobody() };
 		let connected = match connections.of(&key, false).await? {
 			Ok(connected) => connected,
-			Err(_) => {
-				return Ok(Self {
-					reach: watched(), // what an earlier connection listed is no longer theirs
-					actor: Some(Actor::try_new(None, &BTreeMap::new())?),
-				});
-			}
+			Err(_) => return nobody(), // what an earlier connection listed is no longer theirs
 		};
 		let account = seen(&key).await?;
 		Ok(Self {
@@ -92,8 +100,7 @@ pub(super) struct Account {
 }
 impl Account {
 	fn reach(&self) -> Reach {
-		let listed = self.scopes.values().flat_map(|s| s.listed.iter().cloned());
-		Reach::Of(settings().watch.iter().map(|w| w.to_lowercase()).chain(listed).collect())
+		Reach::Of(self.scopes.values().flat_map(|s| s.listed.iter().cloned()).collect())
 	}
 
 	/// As `connected` on every owner it reached, as the instance elsewhere.
@@ -156,14 +163,13 @@ pub(super) async fn pull(key: &str, only: Option<&str>) -> Result<()> {
 	};
 	let Ok(connected) = connected else { return Ok(()) };
 	let actor = read(key)?.expect("written above").actor(&connected)?;
-	let watched = watched();
 	for scope in scopes {
 		let listed = github::client::acting(actor.clone(), tedi_task_operations::pull::heads(&scope)).await;
 		let pulled = match &listed {
 			Ok(repos) => {
 				let own: Vec<RepoHead> = repos
 					.iter()
-					.filter(|r| !watched.covers(r.repo) && only.is_none_or(|o| o.eq_ignore_ascii_case(&r.repo.to_string())))
+					.filter(|r| only.is_none_or(|o| o.eq_ignore_ascii_case(&r.repo.to_string())))
 					.cloned()
 					.collect();
 				github::client::acting(actor.clone(), tedi_task_operations::pull::pull_listed(&own, &settings().workflows, Timestamp::now())).await
@@ -230,21 +236,11 @@ pub(super) fn keys() -> Result<Vec<String>> {
 /// Held across each account's read-modify-write.
 static ACCOUNTS: Mutex<()> = Mutex::const_new(());
 
-fn watched() -> Reach {
-	Reach::Of(settings().watch.iter().map(|w| w.to_lowercase()).collect())
-}
-
 fn connections() -> Result<&'static Connections> {
 	match &settings().viewer {
 		Viewer::Header { connections, .. } => Ok(connections),
-		Viewer::Operator => bail!("this instance is ungated: it acts as its operator, who reaches all of it"),
+		Viewer::Operator { .. } => bail!("this instance is ungated: it acts as its operator, who reaches all of it"),
 	}
-}
-
-/// The viewer's, where viewers are told apart.
-fn gated(headers: &HeaderMap) -> Result<String> {
-	connections()?;
-	viewer(headers)
 }
 
 //#[codestyle::skip(swappable-args)]

@@ -1,6 +1,5 @@
 # The team's board: what the team instance and `nix run .#dev` show. Versions of each object on the board are this
 # file's commits; a viewer's proposal is a pull request editing it.
-watch = ["EV-Main", "EV-Estate", "EV-Service-Arb"]
 orgs.EV-Main = ["EV-Service-Arb", "EV-Quant", "EV-Estate"]
 
 [board.workflows]

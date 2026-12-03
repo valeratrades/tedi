@@ -20,4 +20,4 @@ export const config = (testMatch: string, still: boolean) =>
     ],
   });
 
-export default config("{account,chain,issue,loading,share,sort,url,workspace}.spec.ts", false);
+export default config("{account,chain,issue,loading,share,signed_out,sort,url,workspace}.spec.ts", false);
