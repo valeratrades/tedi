@@ -3,7 +3,7 @@ use std::{path::PathBuf, process::Command};
 use ask_llm::{ImageContent, Message, Model, Role};
 use clap::Args;
 use color_eyre::eyre::{Context, Result, bail};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 #[derive(Args, Debug)]
 pub struct PerfEvalArgs {
@@ -22,7 +22,7 @@ pub async fn main(args: PerfEvalArgs) -> Result<()> {
 
 	let cache_dir = v_utils::xdg_cache_dir!("perf_eval");
 
-	let now = Zoned::now();
+	let now = ZonedDateTime::now();
 	let date_dir = cache_dir.join(now.strftime("%Y-%m-%d").to_string());
 
 	// Check for recent screenshots from monitors watch daemon
@@ -267,7 +267,7 @@ Replace N with an integer from 0 to 10."#
 			println!("Relevance score: {score_int}/10");
 			println!("\nExplanation: {}", explanation.trim());
 
-			tracing::info!("Cost: {:.4} cents", response.cost_cents);
+			tracing::info!("Cost: {:?} cents", response.cents);
 		}
 		Err(e) => {
 			eprintln!("Error calling LLM: {e:?}");

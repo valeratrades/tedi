@@ -31,7 +31,7 @@ mod view;
 mod web;
 mod workflow;
 
-#[ctor::ctor]
+#[ctor::ctor(unsafe)]
 fn init() {
 	v_utils::install_color_eyre!();
 	miette::set_hook(Box::new(|_| Box::new(miette::MietteHandlerOpts::new().terminal_links(true).build()))).expect("miette hook already set");

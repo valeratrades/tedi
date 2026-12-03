@@ -105,7 +105,7 @@ pub async fn update_or_open(date_format: &str, args: ManualArgs) -> Result<()> {
 				.ok_or_else(|| color_eyre::eyre::eyre!("No last_ev_change recorded\nSuggestion: try to manually remove and re-initialize with `todo manual ev -r`"))?;
 
 			let now = jiff::Timestamp::now();
-			let full_hours_ago = (now - last_update_ts).get_hours();
+			let full_hours_ago = (now - last_update_ts).as_hours();
 			println!("{full_hours_ago}");
 			return Ok(());
 		}
