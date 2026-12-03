@@ -45,7 +45,7 @@
               inherit oldestSupportedVersion;
               enable = true;
               publishCachix = "valeratrades";
-              containerRelease = { registry = "ghcr.io/ev-main"; };
+              containerRelease = { };
               jobs.default = true;
               jobs.errors.install = jobDeps;
               jobs.warnings.install = jobDeps;
@@ -141,8 +141,14 @@
             '';
           };
           containerStd = v_flakes.container.implement {
-            inherit pkgs pname;
+            inherit pkgs;
             containers.web = {
+              secretEnv = {
+                GITHUB_APP_ID = "required";
+                GITHUB_APP_PRIVATE_KEY = "required";
+                RP_CLIENT_SECRET_TEDI = "required";
+                GITHUB_WEBHOOK_SECRET = "optional";
+              };
               port = 7341;
               healthPath = "/";
               criticality = "normal";
