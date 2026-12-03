@@ -735,6 +735,9 @@ pub struct Account {
 	pub unusable: Option<String>,
 	/// Where the connection is managed: added, its repositories chosen, removed.
 	pub manage: Option<String>,
+	/// Where the viewer lets this board use their connection, before which it reaches nothing; it wants
+	/// `&return_to=<absolute URL>` appended.
+	pub consent: Option<String>,
 	pub scopes: Vec<Stored>,
 }
 
