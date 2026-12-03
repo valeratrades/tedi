@@ -121,10 +121,11 @@ impl Home {
 
 	async fn ask<T: DeserializeOwned>(&self, what: &str, body: &serde_json::Value) -> Result<T, HomeError> {
 		let away = |e| HomeError::Unreachable(self.url.clone(), e);
-		let mut request = self.http.post(format!("{}/api/{what}", self.url)).json(body);
-		if let Some(session) = self.session()? {
-			request = request.bearer_auth(session);
-		}
+		let session = match self.session()? {
+			Some(session) => session,
+			None => "-".to_string(), // a gate lets a request naming no session in signed out; one naming a dead one it sends to sign in
+		};
+		let request = self.http.post(format!("{}/api/{what}", self.url)).json(body).bearer_auth(session);
 		let res = request.send().await.map_err(away)?;
 		let status = res.status();
 		if status == reqwest::StatusCode::UNAUTHORIZED || status.is_redirection() {

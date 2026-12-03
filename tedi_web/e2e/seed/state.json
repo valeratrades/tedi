@@ -756,6 +756,21 @@
    "repos": [
     "ann/notes"
    ]
+  },
+  "tok-team": {
+   "login": "mock_user",
+   "repos": [
+    "ev-estate/deeds",
+    "ev-estate/site",
+    "ev-main/.github",
+    "ev-main/devops",
+    "ev-main/gitops",
+    "service-arb/emulate_phone_cam",
+    "service-arb/playbook",
+    "service-arb/remote_reviews_automations",
+    "service-arb/review_archive",
+    "service-arb/site_conductor"
+   ]
   }
  },
  "sub_issues": [

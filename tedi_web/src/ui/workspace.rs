@@ -60,7 +60,11 @@ pub(super) fn copy_address(ctx: Ctx) {
 	};
 	let id = match ctx.open_joined() {
 		Some(_) => id,
-		None => format!("{}/{id}", ctx.setup.peek().as_ref().expect("a workspace opens once setup arrived").viewer),
+		None => {
+			let setup = ctx.setup.peek();
+			let viewer = setup.as_ref().expect("a workspace opens once setup arrived").viewer.clone();
+			format!("{}/{id}", viewer.expect("addressed by their owner: one signed out keeps no workspace"))
+		}
 	};
 	let url = format!(
 		"{}{}",
@@ -405,7 +409,7 @@ pub(super) fn Share() -> Element {
 	let (owner, Access { link, members }) = match &whose {
 		Whose::Team => return rsx! { IconBtn { glyph: Glyph::Share, title: "Copy a link to this workspace", onclick: move |_| share_screen(ctx) } },
 		Whose::Mine => (
-			ctx.setup.read().as_ref().map(|s| s.viewer.clone()),
+			ctx.setup.read().as_ref().and_then(|s| s.viewer.clone()),
 			ctx.library.read().as_ref().and_then(|l| l.access.get(&name).cloned()).unwrap_or_default(), // none kept: shared with nobody
 		),
 		Whose::Joined(_, joined) => (

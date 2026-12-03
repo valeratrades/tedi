@@ -25,7 +25,7 @@ pub(super) fn AccountPanel() -> Element {
 		None => rsx! { span { class: "text-body text-ink-soft", "…" } },
 		Some(Err(e)) => rsx! { span { class: "text-body text-accent-error", "{e}" } },
 		Some(Ok(Account { login, unusable, manage, scopes })) => rsx! {
-			Part { title: "GitHub", about: "The GitHub connected to your account: private repos it reaches are yours to see here, and what you do there is done as you. Its token stays with your account.",
+			Part { title: "GitHub", about: "The GitHub connected to your account: what it reaches is what you see here, and what you do there is done as you. Its token stays with your account.",
 				div { class: "flex h-7 items-center gap-2",
 					match (login, unusable) {
 						(Some(login), _) => rsx! { span { class: "text-mono text-ink", "@{login}" } },
@@ -39,7 +39,7 @@ pub(super) fn AccountPanel() -> Element {
 				}
 			}
 			if !scopes.is_empty() {
-				Part { title: "Reached", about: "Where the App is installed and you can see: stored here beside the team's, yours alone to see.",
+				Part { title: "Reached", about: "Where the App is installed and you can see: stored here beside everyone else's, yours alone to see.",
 					for s in scopes.iter() {
 						div { key: "{s.scope}", class: "flex h-7 items-center gap-2",
 							span { class: "text-mono text-ink", "{s.scope}" }

@@ -26,8 +26,9 @@ pub type Tints = BTreeMap<String, Tint>;
 pub struct Setup {
 	/// The viewer, on GitHub: their keys' login, or whoever runs an ungated instance. `None`: no key says.
 	pub me: Option<String>,
-	/// The viewer, as their library is kept: what the gate names them, or the instance's GitHub user ungated.
-	pub viewer: String,
+	/// The viewer, as their library is kept: what the gate names them, or the instance's GitHub user ungated. `None`: let in
+	/// signed out, keeping nothing.
+	pub viewer: Option<String>,
 	/// Each viewer's GitHub login, as their connection last signed; one never connected has none.
 	pub people: BTreeMap<String, String>,
 	/// Each viewer brings their own keys and scopes; an ungated instance is its operator's alone.

@@ -1,5 +1,5 @@
 //! Accounts: each viewer behind a gate acts through the GitHub connection their account holds. What its token reaches is
-//! theirs alone, and an edit is made as them.
+//! all they see, and an edit is made as them; whoever the gate lets in signed out sees and keeps nothing.
 
 use std::{
 	collections::BTreeSet,
@@ -26,10 +26,11 @@ const REFUSED: [&str; 8] = [
 const UNTRIED: &str = "/api/changes";
 
 fn config() -> String {
-	format!("watch = [\"o\"]\ngithub_webhook_secret = \"{SECRET}\"\n\n{BOARD}")
+	format!("github_webhook_secret = \"{SECRET}\"\n\n{BOARD}")
 }
 
-/// The team's `o/r#1` and alice's `alice/priv#1` on GitHub; `ka` is alice's token, `kb` bob's, `kc` carol's, whom alice lets into her repo.
+/// The team's `o/r#1` and alice's `alice/priv#1` on GitHub; `ka` is alice's token, reaching both, `kb` bob's, reaching neither,
+/// `kc` carol's, whom alice lets into her repo.
 fn seed(ctx: &TestContext) {
 	ctx.remote(&parse_virtual(&format!("- [ ] Team task <!-- @mock_user {TEAM} -->\n  body\n")), Some(Seed::new(0)));
 	let secret = parse_virtual(&format!("- [ ] Secret plan <!-- @alice {PRIVATE} -->\n  Secret body\n"));
@@ -41,7 +42,7 @@ fn seed(ctx: &TestContext) {
 		&tedi_task_operations::IssueLink::parse(PRIVATE).unwrap(),
 		Some(Seed::new(0)),
 	);
-	ctx.remote_tokens(&[("ka", "alice", &["alice/priv"]), ("kb", "bob", &[]), ("kc", "carol", &["alice/priv"])]);
+	ctx.remote_tokens(&[("ka", "alice", &["alice/priv", "o/r"]), ("kb", "bob", &[]), ("kc", "carol", &["alice/priv"])]);
 }
 
 fn post(port: u16, user: &str, path: &str, body: Value) -> Value {
@@ -65,8 +66,9 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
 	}
 }
 
+/// `user` empty: signed out.
 fn account(port: u16, user: &str) -> Value {
-	let (status, body) = call(port, "GET", "/api/account", Some(user), None);
+	let (status, body) = call(port, "GET", "/api/account", Some(user).filter(|u| !u.is_empty()), None);
 	assert_eq!(status, 200, "{body}");
 	serde_json::from_str(&body).unwrap()
 }
@@ -75,9 +77,10 @@ fn account(port: u16, user: &str) -> Value {
 fn with_alice(ctx: &TestContext) -> (crate::web::Server, u16) {
 	connect(ctx, &[("alice", "alice", "ka"), ("bob", "bob", "kb")]);
 	let (server, port) = serve(ctx, &config(), &GATED);
-	until("alice's repo is pulled", || board(port, "alice").contains("Secret plan"));
-	post(port, "alice", "/api/refresh", json!({}));
-	until("the team's repo is pulled", || board(port, "alice").contains("Team task"));
+	until("what alice reaches is pulled", || {
+		let board = board(port, "alice");
+		board.contains("Secret plan") && board.contains("Team task")
+	});
 	(server, port)
 }
 
@@ -136,7 +139,7 @@ fn what_one_account_brings_is_out_of_anothers_reach() {
 	seed(&ctx);
 	let (_server, port) = with_alice(&ctx);
 	assert!(board(port, "alice").contains("Secret day"), "a milestone of what it reaches is a target");
-	assert!(board(port, "bob").contains("Team task"), "the team's is everyone's");
+	assert!(!board(port, "bob").contains("Team task"), "nothing is everyone's: bob reaches what his connection lists");
 
 	for (method, path, body) in attempts() {
 		let (status, answer) = call(port, method, path, Some("bob"), body.clone());
@@ -303,4 +306,30 @@ fn a_delivery_is_taken_for_what_a_connection_reaches() {
 	ctx.remote_tokens(&[("ka", "alice", &["alice/priv"])]);
 	assert_eq!(deliver(port, "alice/priv"), 202);
 	until("it is pulled", || board(port, "alice").contains("Fresh"));
+}
+
+#[test]
+fn whoever_the_gate_lets_in_signed_out_sees_and_keeps_nothing() {
+	let ctx = TestContext::build();
+	seed(&ctx);
+	let (_server, port) = with_alice(&ctx);
+
+	let (status, setup) = call(port, "GET", "/api/setup", None, None);
+	assert_eq!(status, 200, "{setup}");
+	assert_eq!(serde_json::from_str::<Value>(&setup).unwrap()["viewer"], Value::Null);
+	let (status, cards) = call(port, "POST", "/api/board", None, Some(json!({ "first": [] })));
+	assert_eq!(status, 200, "{cards}");
+	assert!(!cards.contains("Team task") && !cards.contains("Secret"), "{cards}");
+	for path in ["/api/library", "/api/joined", "/api/catalog"] {
+		assert_eq!(call(port, "GET", path, None, None).0, 200, "{path}");
+	}
+	assert!(account(port, "")["unusable"].as_str().is_some(), "it says why nothing is reached");
+
+	for (method, path, body) in attempts() {
+		let (status, answer) = call(port, method, path, None, body.clone());
+		assert!(!answer.contains("Secret") && !answer.contains("Team task"), "{path}: {answer}");
+		if REFUSED.contains(&path) || ["/api/library/edit", "/api/share", "/api/propose"].contains(&path) {
+			assert_ne!(status, 200, "{path} {body:?}: {answer}");
+		}
+	}
 }

@@ -13,7 +13,7 @@ git -C "$XDG_DATA_HOME/tedi/issues" config user.name e2e
 git -C "$XDG_DATA_HOME/tedi/issues" config user.email e2e@localhost
 
 tedi_bin=${TEDI_BIN:-tedi}
-$tedi_bin --mock --config "$here/config.toml" pull >&2
+$tedi_bin --mock --config "$here/config.toml" pull service-arb ev-main ev-estate >&2
 
 # the one unreadable issue the sidebar footer counts
 mkdir -p "$XDG_DATA_HOME/tedi/issues/ev-main/gitops"

@@ -41,5 +41,5 @@ pub struct Reached<T>(T);
 
 /// Worded the same whether it is stored here or exists at all.
 #[derive(Debug, thiserror::Error)]
-#[error("{0} is out of your reach: no scope of yours or the team's holds it")]
+#[error("{0} is out of your reach: your GitHub connection doesn't reach it")]
 pub struct OutOfReach(RepoInfo);

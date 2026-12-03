@@ -682,6 +682,10 @@ impl Ctx {
 
 	/// Whether it landed; why not is toasted. What was unsaved lands before it.
 	async fn keep(self, edit: LibraryEdit) -> bool {
+		if self.signed_out() {
+			self.say("library", toast::Tone::Info, "sign in to keep it".to_string(), None);
+			return false;
+		}
 		let wire = self.wire.peek().clone();
 		let _sending = wire.lock().await;
 		self.drain().await;
@@ -690,7 +694,7 @@ impl Ctx {
 
 	/// What is unsaved, handed to the browser as the page goes: it outlives the page, as no request of the page's own does.
 	fn leave(self) {
-		if self.unsaved.peek().is_empty() {
+		if self.unsaved.peek().is_empty() || self.signed_out() {
 			return;
 		}
 		let body = web_sys::js_sys::Array::of1(&leaving(&self.unsaved.peek()).into());
@@ -703,11 +707,19 @@ impl Ctx {
 	}
 
 	async fn drain(self) {
+		if self.signed_out() {
+			return; // laid over the screen for as long as it is open: there is no library to send it to
+		}
 		let mut unsaved = self.unsaved;
 		while let Some(edit) = self.next_unsaved() {
 			self.send_edit(edit).await;
 			unsaved.write().remove(0); // only the wire's holder takes one off, and what is sent stays first
 		}
+	}
+
+	/// Let in by the gate signed out: nothing is kept of them.
+	fn signed_out(self) -> bool {
+		self.setup.peek().as_ref().is_some_and(|s| s.viewer.is_none())
 	}
 
 	fn next_unsaved(self) -> Option<LibraryEdit> {
