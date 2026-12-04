@@ -108,7 +108,7 @@
             inherit src;
             version = workspaceManifest.version;
             cargoLock.lockFile = ./Cargo.lock;
-            nativeBuildInputs = with pkgs; [ dioxus-cli wasm-bindgen-cli_0_2_129 tailwindcss_4 binaryen ];
+            nativeBuildInputs = with pkgs; [ dioxus-cli wasm-bindgen-cli_0_2_129 tailwindcss_4 binaryen brotli ];
             RUSTC_WRAPPER = "";
             buildPhase = ''
               runHook preBuild
@@ -116,8 +116,22 @@
               dx bundle --web --release -p tedi_web --out-dir "$TMPDIR/bundle"${pkgs.lib.optionalString (basePath != null) " --base-path ${basePath}"}
               runHook postBuild
             '';
+            # dx hashes a script before wasm-bindgen names the wasm it loads (a sheet, the fonts it loads), so a new wasm can keep its script's
+            # name, and a browser holding that name as immutable asks for a wasm no deploy has any more.
             installPhase = ''
               cp -r "$TMPDIR/bundle/public" "$out"
+              cd "$out/assets"
+              for js in *-dxh*.js *-dxh*.css; do
+                if grep -qE -- '-dxh[0-9a-f]+\.(js|css)' "$js"; then echo "$js names another script or sheet: rename in dependency order" >&2; exit 1; fi
+                new="''${js%-dxh*}-dxh$(sha256sum "$js" | cut -c1-16).''${js##*.}"
+                mv "$js" "$new"
+                for z in br gz; do [ ! -e "$js.$z" ] || mv "$js.$z" "$new.$z"; done
+                find "$out" -name '*.html' -exec sed -i "s|$js|$new|g" {} +
+              done
+              find "$out" -name '*.html' | while read -r f; do
+                [ ! -e "$f.br" ] || brotli -f -k "$f"
+                [ ! -e "$f.gz" ] || gzip -f -k "$f"
+              done
             '';
             doCheck = false;
           };
